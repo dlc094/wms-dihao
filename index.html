@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#1D4ED8" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <title>WMS Gudang — Sistem Manajemen Gudang Barang Jadi</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            'inbound-badge-text': '#166534',
+            'secondary-fixed-dim': '#93ccff',
+            'sto-amber': '#D97706',
+            'on-primary-fixed': '#001551',
+            'on-secondary': '#ffffff',
+            'inverse-on-surface': '#eef0ff',
+            'inverse-surface': '#283044',
+            'sidebar-dark': '#0F172A',
+            'inbound-badge-bg': '#DCFCE7',
+            'surface-container-low': '#f2f3ff',
+            'on-surface': '#131b2e',
+            'on-secondary-container': '#00476e',
+            'on-background': '#131b2e',
+            'on-secondary-fixed': '#001d31',
+            'outbound-orange': '#EA580C',
+            'on-secondary-fixed-variant': '#004b73',
+            'surface': '#faf8ff',
+            'on-primary': '#ffffff',
+            'danger-red': '#DC2626',
+            'surface-white': '#FFFFFF',
+            'outline-variant': '#c4c5d7',
+            'surface-container': '#eaedff',
+            'sto-badge-bg': '#FEF9C3',
+            'inbound-green': '#16A34A',
+            'primary-fixed-dim': '#b7c4ff',
+            'primary-hover': '#1E40AF',
+            'on-error': '#ffffff',
+            'surface-variant': '#dae2fd',
+            'danger-badge-bg': '#FEE2E2',
+            'sto-badge-text': '#854D0E',
+            'secondary': '#006398',
+            'on-primary-container': '#cad3ff',
+            'background': '#F8FAFC',
+            'secondary-fixed': '#cce5ff',
+            'text-secondary': '#64748B',
+            'primary-fixed': '#dce1ff',
+            'on-primary-fixed-variant': '#0039b5',
+            'outline': '#747686',
+            'bg-canvas': '#F8FAFC',
+            'danger-badge-text': '#991B1B',
+            'tertiary-fixed': '#ffdbcf',
+            'primary-container': '#1d4ed8',
+            'primary': '#0037b0',
+            'border-crisp': '#E2E8F0'
+          },
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body class="bg-bg-canvas font-sans text-on-surface antialiased selection:bg-primary-fixed selection:text-on-primary-fixed">
+  <!-- Kontainer SPA Utama -->
+  <div id="app" class="min-h-screen w-full"></div>
+
+  <!-- Toast Notification Stack -->
+  <div id="toast-root" class="fixed bottom-20 md:bottom-6 right-4 left-4 md:left-auto md:w-96 z-[90] flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Modal Global -->
+  <div id="modal-root" class="hidden fixed inset-0 z-[80] bg-on-surface/50 backdrop-blur-xs flex items-end md:items-center justify-center p-0 md:p-4"></div>
+
+  <!-- Area Cetak Khusus (Browser Print @page) -->
+  <div id="print-area" class="hidden print:block"></div>
+
+  <!-- Pustaka Eksternal Non-Blocking -->
+  <script defer src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
+
+  <!-- Aplikasi Modular WMS Gudang -->
+  <script defer src="js/config.js"></script>
+  <script defer src="js/api.js"></script>
+  <script defer src="js/store.js"></script>
+  <script defer src="js/scanner.js"></script>
+  <script defer src="js/doc-export.js"></script>
+  <script defer src="js/struk-engine.js"></script>
+  <script defer src="js/struk-printer.js"></script>
+  <script defer src="js/struk-ui.js"></script>
+  <script defer src="js/views-mobile.js"></script>
+  <script defer src="js/views-desktop.js"></script>
+  <script defer src="js/app.js"></script>
+</body>
+</html>

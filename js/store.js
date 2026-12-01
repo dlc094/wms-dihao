@@ -1,0 +1,364 @@
+/**
+ * ============================================================================
+ * STORE & INSTANT SELECTORS (0ms Navigasi & Filter Lokal)
+ * ============================================================================
+ */
+window.Store = (function () {
+  const KEY_TOKEN = 'wms_gudang_token_v2';
+  const KEY_CACHE = 'wms_gudang_boot_v2';
+
+  const state = {
+    token: '',
+    user: null,
+    locators: [],
+    stock: [],
+    logs: [],
+    stoDocs: [],
+    users: [],
+    auditLogs: [],
+    docTemplates: [],
+    struk: { templates: [], printer: { lebar: 58, metode: 'BROWSER', rangkap: 1 } },
+    rahasia: null,
+    lastSyncAt: 0,
+    syncing: false,
+    booting: false
+  };
+
+  function hydrate() {
+    try {
+      state.token = localStorage.getItem(KEY_TOKEN) || '';
+      const raw = localStorage.getItem(KEY_CACHE);
+      if (raw) {
+        const cached = JSON.parse(raw);
+        if (cached && cached.user) {
+          applyBoot(cached, false);
+        }
+      }
+    } catch (e) {}
+  }
+
+  function setSession(token, user) {
+    state.token = token || '';
+    state.user = user || null;
+    try {
+      if (token) localStorage.setItem(KEY_TOKEN, token);
+      else localStorage.removeItem(KEY_TOKEN);
+    } catch (e) {}
+  }
+
+  function clearSession() {
+    state.token = '';
+    state.user = null;
+    state.locators = [];
+    state.stock = [];
+    state.logs = [];
+    state.stoDocs = [];
+    state.users = [];
+    state.auditLogs = [];
+    state.lastSyncAt = 0;
+    try {
+      localStorage.removeItem(KEY_TOKEN);
+      localStorage.removeItem(KEY_CACHE);
+    } catch (e) {}
+  }
+
+  function saveCache() {
+    try {
+      const payload = {
+        user: state.user,
+        locators: state.locators,
+        stock: state.stock,
+        logs: state.logs.slice(0, 400),
+        stoDocs: state.stoDocs,
+        users: state.users,
+        docTemplates: state.docTemplates,
+        struk: state.struk,
+        lastSyncAt: state.lastSyncAt
+      };
+      localStorage.setItem(KEY_CACHE, JSON.stringify(payload));
+    } catch (e) {}
+  }
+
+  function applyBoot(data, persist) {
+    if (!data) return;
+    if (data.user) state.user = data.user;
+    if (Array.isArray(data.locators)) state.locators = data.locators;
+    if (Array.isArray(data.stock)) state.stock = data.stock;
+    if (Array.isArray(data.logs)) state.logs = data.logs;
+    if (Array.isArray(data.stoDocs)) state.stoDocs = data.stoDocs;
+    if (Array.isArray(data.users)) state.users = data.users;
+    if (Array.isArray(data.auditLogs)) state.auditLogs = data.auditLogs;
+    if (Array.isArray(data.docTemplates)) state.docTemplates = data.docTemplates;
+    if (data.struk) state.struk = data.struk;
+    if (data.rahasia) state.rahasia = data.rahasia;
+    state.lastSyncAt = data.lastSyncAt || Date.now();
+    if (persist !== false) saveCache();
+  }
+
+  function patchAfterWrite(data) {
+    if (!data) return;
+    if (Array.isArray(data.stock)) state.stock = data.stock;
+    if (data.log) {
+      state.logs = [data.log].concat(state.logs).slice(0, 600);
+    }
+    if (Array.isArray(data.logs)) state.logs = data.logs;
+    if (Array.isArray(data.stoDocs)) state.stoDocs = data.stoDocs;
+    if (Array.isArray(data.locators)) state.locators = data.locators;
+    if (Array.isArray(data.users)) state.users = data.users;
+    state.lastSyncAt = Date.now();
+    saveCache();
+  }
+
+  function getToken() {
+    return state.token;
+  }
+
+  function isManagerOrOwner() {
+    const r = state.user && state.user.role;
+    return r === 'MANAGER_GUDANG' || r === 'OWNER';
+  }
+
+  function isOwner() {
+    return (state.user && state.user.role) === 'OWNER';
+  }
+
+  function roleLabel(r) {
+    if (r === 'OWNER') return 'Owner';
+    if (r === 'MANAGER_GUDANG') return 'Manager Gudang';
+    return 'Admin Gudang';
+  }
+
+  function getActiveLocators() {
+    return state.locators.filter(l => String(l.Status_Aktif).toUpperCase() === 'AKTIF');
+  }
+
+  function findLocatorByScan(code) {
+    const q = String(code || '').trim().toUpperCase();
+    if (!q) return null;
+    return state.locators.find(l =>
+      String(l.Kode_Lokator).trim().toUpperCase() === q ||
+      String(l.Kode_Barcode).trim().toUpperCase() === q
+    ) || null;
+  }
+
+  function getStockByLocator(kodeLokator) {
+    const k = String(kodeLokator || '').trim().toUpperCase();
+    return state.stock.filter(s => String(s.Lokator || '').trim().toUpperCase() === k);
+  }
+
+  function getPendingStoCount() {
+    return state.stoDocs.filter(d => d.Status === 'MENUNGGU_APPROVAL').length;
+  }
+
+  function getAutocompleteItems() {
+    const map = {};
+    state.stock.forEach(s => {
+      const k = [s.Nama_Barang, s.Brand, s.PO_Buyer, s.PO_Internal, s.Warna, s.Size].join('|');
+      if (!map[k]) {
+        map[k] = {
+          Nama_Barang: s.Nama_Barang,
+          Brand: s.Brand,
+          PO_Buyer: s.PO_Buyer,
+          PO_Internal: s.PO_Internal,
+          Warna: s.Warna,
+          Size: s.Size,
+          Satuan: s.Satuan || 'Pcs'
+        };
+      }
+    });
+    return Object.values(map);
+  }
+
+  function getDistinctField(list, field) {
+    const set = new Set();
+    (list || []).forEach(r => {
+      const v = String(r[field] || '').trim();
+      if (v) set.add(v);
+    });
+    return Array.from(set).sort();
+  }
+
+  function getDashboardStats(days) {
+    days = Number(days || 7);
+    const totalPcs = state.stock.reduce((a, b) => a + Number(b.Qty_Pcs || 0), 0);
+    const totalKtn = state.stock.reduce((a, b) => a + Number(b.Kemasan_Karton || 0), 0);
+    const activePoSet = new Set(state.stock.map(s => String(s.PO_Buyer || '').trim()).filter(Boolean));
+
+    const todayStr = new Date().toISOString().slice(0, 10);
+    let todayInPcs = 0, todayInKtn = 0, todayOutPcs = 0, todayOutKtn = 0;
+
+    state.logs.forEach(l => {
+      const dStr = String(l.Timestamp || '').slice(0, 10);
+      if (dStr !== todayStr) return;
+      if (l.Jenis_Transaksi === 'MASUK_PRODUKSI') {
+        todayInPcs += Number(l.Qty_Pcs || 0);
+        todayInKtn += Number(l.Kemasan_Karton || 0);
+      } else if (l.Jenis_Transaksi === 'KELUAR_BUYER') {
+        todayOutPcs += Number(l.Qty_Pcs || 0);
+        todayOutKtn += Number(l.Kemasan_Karton || 0);
+      }
+    });
+
+    // Seri harian N hari terakhir
+    const daily = [];
+    for (let i = days - 1; i >= 0; i--) {
+      const dt = new Date();
+      dt.setDate(dt.getDate() - i);
+      const iso = dt.toISOString().slice(0, 10);
+      const label = dt.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' });
+      daily.push({ date: iso, label: label, inPcs: 0, outPcs: 0 });
+    }
+    const dayMap = {};
+    daily.forEach(d => { dayMap[d.date] = d; });
+    state.logs.forEach(l => {
+      const d = dayMap[String(l.Timestamp || '').slice(0, 10)];
+      if (!d) return;
+      if (l.Jenis_Transaksi === 'MASUK_PRODUKSI') d.inPcs += Number(l.Qty_Pcs || 0);
+      if (l.Jenis_Transaksi === 'KELUAR_BUYER') d.outPcs += Number(l.Qty_Pcs || 0);
+    });
+
+    // Komposisi Brand
+    const brandMap = {};
+    state.stock.forEach(s => {
+      const b = String(s.Brand || 'Lainnya').trim() || 'Lainnya';
+      brandMap[b] = (brandMap[b] || 0) + Number(s.Qty_Pcs || 0);
+    });
+    const brands = Object.keys(brandMap)
+      .map(b => ({ brand: b, pcs: brandMap[b], pct: totalPcs ? Math.round((brandMap[b] / totalPcs) * 100) : 0 }))
+      .sort((a, b) => b.pcs - a.pcs);
+
+    // Okupansi per lokator
+    const locQty = {};
+    state.stock.forEach(s => {
+      const k = String(s.Lokator || '').trim().toUpperCase();
+      locQty[k] = (locQty[k] || 0) + Number(s.Qty_Pcs || 0);
+    });
+
+    return {
+      totalPcs,
+      totalKtn,
+      activePoCount: activePoSet.size,
+      todayInPcs,
+      todayInKtn,
+      todayOutPcs,
+      todayOutKtn,
+      daily,
+      brands,
+      locQty
+    };
+  }
+
+  hydrate();
+
+  return {
+    state,
+    hydrate,
+    setSession,
+    clearSession,
+    saveCache,
+    applyBoot,
+    patchAfterWrite,
+    getToken,
+    isManagerOrOwner,
+    isOwner,
+    roleLabel,
+    getActiveLocators,
+    findLocatorByScan,
+    getStockByLocator,
+    getPendingStoCount,
+    getAutocompleteItems,
+    getDistinctField,
+    getDashboardStats
+  };
+})();
+
+/**
+ * Helper Escaping HTML, Format Tanggal & Angka
+ */
+window.Fmt = {
+  esc(s) {
+    return String(s === undefined || s === null ? '' : s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  },
+  num(n) {
+    return Number(n || 0).toLocaleString('id-ID');
+  },
+  dateTime(iso) {
+    if (!iso) return '-';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return String(iso);
+    return d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) +
+      ' ' + d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+  },
+  dateShort(iso) {
+    if (!iso) return '-';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return String(iso);
+    return d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+  },
+  trxBadge(jenis) {
+    if (jenis === 'MASUK_PRODUKSI') return '<span class="px-2.5 py-0.5 rounded-full bg-inbound-badge-bg text-inbound-badge-text text-xs font-semibold">MASUK</span>';
+    if (jenis === 'KELUAR_BUYER') return '<span class="px-2.5 py-0.5 rounded-full bg-danger-badge-bg text-danger-badge-text text-xs font-semibold">KELUAR</span>';
+    if (jenis === 'PINDAH_LOKASI') return '<span class="px-2.5 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed text-xs font-semibold">PINDAH</span>';
+    return '<span class="px-2.5 py-0.5 rounded-full bg-sto-badge-bg text-sto-badge-text text-xs font-semibold">STO</span>';
+  }
+};
+
+/**
+ * Toast Notification System
+ */
+window.Toast = {
+  show(message, type) {
+    type = type || 'info';
+    const root = document.getElementById('toast-root');
+    if (!root) return;
+    const colors = {
+      success: 'bg-inbound-green text-white',
+      error: 'bg-danger-red text-white',
+      warning: 'bg-sto-amber text-white',
+      info: 'bg-sidebar-dark text-white'
+    };
+    const icons = {
+      success: 'check_circle',
+      error: 'error',
+      warning: 'warning',
+      info: 'info'
+    };
+    const el = document.createElement('div');
+    el.className = 'pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-lg text-sm font-semibold view-enter ' + (colors[type] || colors.info);
+    el.innerHTML = `<span class="material-symbols-outlined text-[20px] shrink-0">${icons[type] || 'info'}</span><span class="flex-1">${Fmt.esc(message)}</span>`;
+    root.appendChild(el);
+    setTimeout(() => {
+      el.style.opacity = '0';
+      el.style.transition = 'opacity 200ms ease';
+      setTimeout(() => el.remove(), 220);
+    }, 3400);
+  }
+};
+
+/**
+ * Global Modal Controller
+ */
+window.Modal = {
+  open(html, maxWidthClass) {
+    const root = document.getElementById('modal-root');
+    if (!root) return;
+    root.innerHTML = `
+      <div class="w-full ${maxWidthClass || 'md:max-w-lg'} bg-surface-white rounded-t-2xl md:rounded-2xl shadow-2xl max-h-[92vh] flex flex-col overflow-hidden view-enter" onclick="event.stopPropagation()">
+        ${html}
+      </div>
+    `;
+    root.classList.remove('hidden');
+    root.onclick = () => Modal.close();
+  },
+  close() {
+    const root = document.getElementById('modal-root');
+    if (!root) return;
+    root.classList.add('hidden');
+    root.innerHTML = '';
+    root.onclick = null;
+  }
+};

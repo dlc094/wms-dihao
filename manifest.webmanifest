@@ -1,0 +1,10 @@
+{
+  "name": "WMS Gudang — Gudang Barang Jadi",
+  "short_name": "WMS Gudang",
+  "description": "Sistem Manajemen Gudang Barang Jadi berbasis Google Apps Script & Google Sheets",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#F8FAFC",
+  "theme_color": "#1D4ED8",
+  "orientation": "any"
+}

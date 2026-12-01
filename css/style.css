@@ -1,0 +1,138 @@
+/* ============================================================================
+ * WMS GUDANG — INDUSTRIAL PRECISION DESIGN SYSTEM
+ * ============================================================================ */
+
+@layer base {
+  html, body {
+    margin: 0;
+    padding: 0;
+    background-color: #F8FAFC;
+    color: #131b2e;
+    overscroll-behavior-y: contain;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Scrollbar halus di desktop, tersembunyi di mobile */
+@media (max-width: 767px) {
+  ::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Animasi transisi antar halaman yang instan tanpa lag */
+@keyframes fadeSlideUp {
+  from {
+    opacity: 0.4;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.view-enter {
+  animation: fadeSlideUp 120ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Skeleton Shimmer */
+@keyframes wmsShimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+.skeleton {
+  background: linear-gradient(90deg, #E2E8F0 25%, #F1F5F9 50%, #E2E8F0 75%);
+  background-size: 200% 100%;
+  animation: wmsShimmer 1.3s infinite linear;
+  border-radius: 8px;
+}
+
+/* Scanner QR Reader styling */
+#qr-reader video {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover !important;
+  border-radius: 12px;
+}
+#qr-reader__scan_region {
+  min-height: 220px;
+}
+#qr-reader__dashboard {
+  display: none !important;
+}
+
+/* Tombol sentuh ergonomis gudang */
+.touch-btn {
+  min-height: 48px;
+  touch-action: manipulation;
+  user-select: none;
+}
+
+/* Kartu cetak thermal pratinjau */
+.thermal-paper-58 {
+  width: 240px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  line-height: 1.35;
+  background: #ffffff;
+  color: #000000;
+  padding: 12px 10px;
+  border: 1px dashed #cbd5e1;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.10);
+}
+
+.thermal-paper-80 {
+  width: 320px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  line-height: 1.35;
+  background: #ffffff;
+  color: #000000;
+  padding: 14px 12px;
+  border: 1px dashed #cbd5e1;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.10);
+}
+
+/* Mode Cetak Browser (@media print) */
+@media print {
+  body {
+    background: #ffffff !important;
+  }
+  #app, #toast-root, #modal-root {
+    display: none !important;
+  }
+  #print-area {
+    display: block !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .label-grid-a4 {
+    display: grid !important;
+    grid-template-columns: repeat(3, 1fr) !important;
+    gap: 10px !important;
+    padding: 8mm !important;
+  }
+  .label-card-print {
+    break-inside: avoid;
+    border: 1px dashed #94a3b8 !important;
+    padding: 10px !important;
+    text-align: center !important;
+  }
+}
