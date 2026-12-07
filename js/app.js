@@ -32,7 +32,7 @@ window.App = (function () {
       Toast.show('Halaman ini khusus untuk Owner.', 'warning');
       route = 'beranda';
     }
-    if ((route === 'approval-sto' || route === 'master-lokator' || route === 'dashboard') && !Store.isManagerOrOwner()) {
+    if ((route === 'approval-sto' || route === 'master-lokator' || route === 'dashboard' || route === 'perbaikan-data') && !Store.isManagerOrOwner()) {
       Toast.show('Halaman ini khusus untuk Manager Gudang atau Owner.', 'warning');
       route = 'beranda';
     }
@@ -48,6 +48,7 @@ window.App = (function () {
       case 'sto': ViewsMobile.renderSto(_currentParams); break;
       case 'dashboard': ViewsDesktop.renderDashboard(_currentParams); break;
       case 'approval-sto': ViewsDesktop.renderApprovalSto(_currentParams); break;
+      case 'perbaikan-data': ViewsDesktop.renderPerbaikanData(_currentParams); break;
       case 'laporan': ViewsDesktop.renderLaporan('stok'); break;
       case 'riwayat': ViewsDesktop.renderLaporan('riwayat'); break;
       case 'master-lokator': ViewsDesktop.renderMasterLokator(); break;
@@ -74,8 +75,12 @@ window.App = (function () {
         Store.applyBoot(res.data, true);
         if (res.data.struk) StrukPrinter.pasang(res.data.struk);
         if (showToast) Toast.show('Data tersinkronisasi (' + (res.ms || 0) + ' ms)', 'success');
-        // Re-render view aktif hanya jika bukan sedang mengisi form input atau scan kamera
-        if (['beranda', 'dashboard', 'approval-sto', 'laporan', 'riwayat', 'master-lokator', 'manajemen-user'].includes(_currentRoute)) {
+        // Re-render view aktif hanya jika bukan sedang mengisi form input atau membuka modal
+        const modalRoot = document.getElementById('modal-root');
+        const modalOpen = modalRoot && !modalRoot.classList.contains('hidden');
+        if (_currentRoute === 'scan') {
+          ViewsMobile.refreshScanResult();
+        } else if (!modalOpen && ['beranda', 'dashboard', 'approval-sto', 'perbaikan-data', 'laporan', 'riwayat', 'master-lokator', 'manajemen-user'].includes(_currentRoute)) {
           go(_currentRoute, _currentParams);
         }
       } else if (res && !res.success && showToast) {

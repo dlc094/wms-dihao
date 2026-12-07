@@ -354,6 +354,12 @@ window.ViewsMobile = (function () {
                 </div>
                 ${pendingSto > 0 ? `<span class="px-1.5 py-0.5 rounded-full bg-sto-amber text-white text-[10px] font-bold">${pendingSto}</span>` : ''}
               </button>
+              <button type="button" data-go="perbaikan-data" class="bg-surface-container-low hover:bg-surface-container rounded-xl p-3 flex items-center gap-2.5 text-left transition-colors">
+                <div class="w-8 h-8 rounded-lg bg-white shadow-sm flex items-center justify-center shrink-0">
+                  <span class="material-symbols-outlined text-danger-red text-[18px]">edit_square</span>
+                </div>
+                <span class="text-xs font-bold text-on-surface">Perbaikan Data</span>
+              </button>
               <button type="button" data-go="master-lokator" class="bg-surface-container-low hover:bg-surface-container rounded-xl p-3 flex items-center gap-2.5 text-left transition-colors">
                 <div class="w-8 h-8 rounded-lg bg-white shadow-sm flex items-center justify-center shrink-0">
                   <span class="material-symbols-outlined text-secondary text-[18px]">qr_code_2</span>
@@ -378,26 +384,37 @@ window.ViewsMobile = (function () {
   }
 
   // --------------------------------------------------------------------------
-  // 3. SCAN BARCODE LOKATOR & ISI LOKASI
+  // 3. SCAN BARCODE LOKATOR & RESUME QTY LOKASI
   // --------------------------------------------------------------------------
+  let _scanRefreshFn = null;
+
+  function refreshScanResult() {
+    if (typeof _scanRefreshFn === 'function') _scanRefreshFn();
+  }
+
   function renderScan(params) {
     params = params || {};
     const locs = Store.getActiveLocators();
     let selectedCode = params.lokator || '';
-    if (!selectedCode && locs.length) selectedCode = locs[0].Kode_Lokator;
-
-    const locObj = locs.find(l => l.Kode_Lokator === selectedCode) || { Kode_Lokator: selectedCode, Zona_Area: 'Area Gudang', Kode_Barcode: 'LOC-' + selectedCode };
+    let scanSourceLabel = params.lokator ? 'Terpilih' : '';
+    let lastRawScan = '';
+    let lastScanText = '';
+    let lastScanTime = 0;
 
     const html = `
-      <div class="flex flex-col gap-4 pb-20">
+      <div class="flex flex-col gap-4 pb-24">
         <!-- Kamera Scanner Card -->
         <section class="w-full rounded-xl bg-sidebar-dark text-white overflow-hidden shadow-md">
-          <div class="px-4 py-2.5 flex items-center justify-between gap-2">
+          <div class="px-4 py-2.5 flex items-center justify-between gap-2 flex-wrap">
             <div class="flex items-center gap-2">
               <span class="w-2.5 h-2.5 rounded-full bg-inbound-green animate-pulse"></span>
-              <span class="text-xs font-semibold">Kamera Scanner Barcode / QR</span>
+              <span class="text-xs font-semibold">Scan Barcode / QR Lokator</span>
             </div>
             <div class="flex items-center gap-1.5">
+              <button type="button" id="btn-switch-cam" class="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-xs font-semibold flex items-center gap-1" title="Ganti Kamera">
+                <span class="material-symbols-outlined text-[15px]">cameraswitch</span>
+                <span class="hidden sm:inline">Ganti</span>
+              </button>
               <button type="button" id="btn-torch" class="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-xs font-semibold flex items-center gap-1">
                 <span class="material-symbols-outlined text-[15px]">flashlight_on</span>
                 Senter
@@ -408,30 +425,50 @@ window.ViewsMobile = (function () {
               </button>
             </div>
           </div>
+
           <div id="cam-body" class="relative bg-black/80 px-3 pb-3">
-            <div id="scan-qr-reader" class="w-full rounded-xl overflow-hidden min-h-[190px]"></div>
-            <div id="scan-cam-err" class="hidden py-6 px-4 text-center text-xs text-slate-300"></div>
+            <div id="scan-qr-reader" class="w-full rounded-xl overflow-hidden min-h-[180px]"></div>
+            <div id="scan-cam-err" class="hidden py-5 px-4 text-center text-xs text-slate-300"></div>
           </div>
-          <!-- Pilih Manual Cepat -->
-          <div class="bg-slate-800/80 px-3 py-2.5 border-t border-white/10">
-            <div class="flex items-center justify-between mb-1.5">
-              <span class="text-[11px] text-slate-300 font-semibold">Pilih Cepat Lokator (36 Lokasi):</span>
-              <select id="scan-loc-select" class="h-7 px-2 rounded bg-slate-700 text-white font-mono text-xs font-semibold focus:outline-none">
-                ${locs.map(l => `<option value="${Fmt.esc(l.Kode_Lokator)}" ${l.Kode_Lokator === selectedCode ? 'selected' : ''}>${Fmt.esc(l.Kode_Lokator)} — ${Fmt.esc(l.Zona_Area)}</option>`).join('')}
-              </select>
-            </div>
-            <div class="flex gap-1.5 overflow-x-auto pb-1">
-              ${locs.map(l => `
-                <button type="button" data-quick-loc="${Fmt.esc(l.Kode_Lokator)}"
-                  class="shrink-0 px-2.5 py-1 rounded-md font-mono text-xs font-semibold transition-colors ${l.Kode_Lokator === selectedCode ? 'bg-primary-container text-white' : 'bg-white/10 text-slate-200 hover:bg-white/20'}">
-                  ${Fmt.esc(l.Kode_Lokator)}
-                </button>
-              `).join('')}
+
+          <!-- Input Scanner USB/Bluetooth, Foto Barcode & Pilih Cepat -->
+          <div class="bg-slate-800/90 px-3 py-3 border-t border-white/10 flex flex-col gap-2.5">
+            <form id="scan-manual-form" class="flex gap-1.5">
+              <div class="relative flex-1">
+                <span class="material-symbols-outlined absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-[18px] pointer-events-none">barcode_reader</span>
+                <input id="scan-manual-input" type="text" autocomplete="off"
+                  placeholder="Scan dgn alat / ketik kode (mis: LOC-A4 atau A4)..."
+                  class="w-full h-10 pl-9 pr-3 rounded-lg bg-slate-900/90 border border-white/15 text-white placeholder:text-slate-400 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-primary-container" />
+              </div>
+              <button type="submit" class="h-10 px-3.5 rounded-lg bg-primary-container hover:bg-primary-hover text-white text-xs font-bold shrink-0">Cek</button>
+              <label class="h-10 px-3 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer shrink-0" title="Scan dari Foto/Gambar Barcode">
+                <span class="material-symbols-outlined text-[16px]">image_search</span>
+                <span class="hidden sm:inline">Foto</span>
+                <input id="scan-file-input" type="file" accept="image/*" capture="environment" class="hidden" />
+              </label>
+            </form>
+
+            <div>
+              <div class="flex items-center justify-between gap-2 mb-1.5">
+                <span class="text-[11px] text-slate-300 font-semibold">Pilih Manual (${locs.length} Lokator):</span>
+                <select id="scan-loc-select" class="h-8 px-2 rounded bg-slate-700 text-white font-mono text-xs font-semibold focus:outline-none max-w-[200px]">
+                  <option value="">-- Pilih Lokator --</option>
+                  ${locs.map(l => `<option value="${Fmt.esc(l.Kode_Lokator)}" ${l.Kode_Lokator === selectedCode ? 'selected' : ''}>${Fmt.esc(l.Kode_Lokator)} — ${Fmt.esc(l.Zona_Area)}</option>`).join('')}
+                </select>
+              </div>
+              <div class="flex gap-1.5 overflow-x-auto pb-1">
+                ${locs.map(l => `
+                  <button type="button" data-quick-loc="${Fmt.esc(l.Kode_Lokator)}"
+                    class="shrink-0 px-2.5 py-1 rounded-md font-mono text-xs font-semibold transition-colors ${l.Kode_Lokator === selectedCode ? 'bg-primary-container text-white' : 'bg-white/10 text-slate-200 hover:bg-white/20'}">
+                    ${Fmt.esc(l.Kode_Lokator)}
+                  </button>
+                `).join('')}
+              </div>
             </div>
           </div>
         </section>
 
-        <!-- Container Hasil Lokator (di-update instan 0ms saat ganti lokator/ketik) -->
+        <!-- Container Hasil Lokator & Resume Qty -->
         <div id="scan-result-area" class="flex flex-col gap-3"></div>
       </div>
 
@@ -454,12 +491,53 @@ window.ViewsMobile = (function () {
       </div>
     `;
 
-    wrapMobileShell('Scan Lokator', 'scan', html, { showBack: true, backTo: 'beranda' });
+    wrapMobileShell('Scan Barcode Lokator', 'scan', html, { showBack: true, backTo: 'beranda' });
 
-    const renderLocatorBody = (kode, filterText) => {
-      selectedCode = kode;
-      const loc = locs.find(l => l.Kode_Lokator === kode) || locObj;
-      const items = Store.getStockByLocator(kode);
+    const isMgr = Store.isManagerOrOwner();
+
+    const renderLocatorBody = (kode, filterText, opts) => {
+      opts = opts || {};
+      selectedCode = kode || '';
+      if (opts.source) scanSourceLabel = opts.source;
+      if (opts.rawScan !== undefined) lastRawScan = opts.rawScan;
+
+      // Update active pills & dropdown
+      document.querySelectorAll('[data-quick-loc]').forEach(b => {
+        const isAct = selectedCode && b.getAttribute('data-quick-loc').toUpperCase() === selectedCode.toUpperCase();
+        b.className = `shrink-0 px-2.5 py-1 rounded-md font-mono text-xs font-semibold transition-colors ${isAct ? 'bg-primary-container text-white' : 'bg-white/10 text-slate-200 hover:bg-white/20'}`;
+      });
+      const selEl = document.getElementById('scan-loc-select');
+      if (selEl) selEl.value = selectedCode;
+
+      const area = document.getElementById('scan-result-area');
+      if (!area) return;
+
+      if (!selectedCode) {
+        area.innerHTML = `
+          <div class="w-full rounded-xl bg-surface-white border-2 border-dashed border-primary-fixed-dim p-7 flex flex-col items-center text-center gap-3 shadow-sm">
+            <div class="w-14 h-14 rounded-full bg-primary-fixed text-primary-container flex items-center justify-center">
+              <span class="material-symbols-outlined text-[32px]">qr_code_scanner</span>
+            </div>
+            <div>
+              <h3 class="font-bold text-base text-on-surface">Siap Memindai Barcode Lokator</h3>
+              <p class="text-xs text-text-secondary mt-1 max-w-md">
+                Arahkan kamera ke Barcode / QR label rak (misal <span class="font-mono font-bold text-on-surface">LOC-A4</span>), scan dengan alat scanner di kolom atas, atau pilih lokator manual untuk melihat <b>Resume Qty</b> lokator tersebut.
+              </p>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      const loc = Store.findLocatorByScan(selectedCode) || {
+        Kode_Lokator: selectedCode,
+        Zona_Area: 'Area Gudang',
+        Kode_Barcode: 'LOC-' + selectedCode
+      };
+      const canonicalCode = loc.Kode_Lokator;
+      selectedCode = canonicalCode;
+
+      const items = Store.getStockByLocator(canonicalCode);
       const q = String(filterText || '').trim().toLowerCase();
       const filtered = q ? items.filter(it =>
         [it.Nama_Barang, it.Brand, it.PO_Buyer, it.PO_Internal, it.Warna, it.Size, it.Keterangan]
@@ -468,26 +546,26 @@ window.ViewsMobile = (function () {
 
       const totPcs = items.reduce((a, b) => a + Number(b.Qty_Pcs || 0), 0);
       const totKtn = items.reduce((a, b) => a + Number(b.Kemasan_Karton || 0), 0);
+      const poCount = new Set(items.map(i => String(i.PO_Buyer || '').trim()).filter(Boolean)).size;
 
-      // Update active pills
-      document.querySelectorAll('[data-quick-loc]').forEach(b => {
-        const isAct = b.getAttribute('data-quick-loc') === kode;
-        b.className = `shrink-0 px-2.5 py-1 rounded-md font-mono text-xs font-semibold transition-colors ${isAct ? 'bg-primary-container text-white' : 'bg-white/10 text-slate-200 hover:bg-white/20'}`;
-      });
-      const selEl = document.getElementById('scan-loc-select');
-      if (selEl) selEl.value = kode;
-
-      const area = document.getElementById('scan-result-area');
       area.innerHTML = `
-        <section class="w-full rounded-xl bg-primary-container text-white p-4 shadow-md relative overflow-hidden">
+        <!-- Kartu Resume Qty Lokator Hasil Scan -->
+        <section class="w-full rounded-xl bg-gradient-to-br from-primary-container to-primary-hover text-white p-4 shadow-md relative overflow-hidden">
           <div class="flex items-start justify-between gap-2">
             <div class="flex items-center gap-3 min-w-0">
-              <div class="px-3 py-2 rounded-lg bg-white/20 backdrop-blur-sm shrink-0">
-                <span class="font-mono text-lg font-bold">${Fmt.esc(kode)}</span>
+              <div class="px-3.5 py-2 rounded-xl bg-white/20 backdrop-blur-sm shrink-0 text-center">
+                <div class="text-[10px] uppercase tracking-wider text-on-primary-container font-semibold">Lokator</div>
+                <div class="font-mono text-xl font-extrabold leading-tight">${Fmt.esc(canonicalCode)}</div>
               </div>
               <div class="min-w-0">
-                <p class="text-[11px] text-on-primary-container font-semibold uppercase tracking-wider">Lokator Terpilih</p>
-                <p class="text-base font-bold truncate">${Fmt.esc(loc.Zona_Area || 'Area Gudang')}</p>
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="px-2 py-0.5 rounded-full bg-inbound-green text-white text-[10px] font-bold uppercase tracking-wider">
+                    ${Fmt.esc(scanSourceLabel || 'Resume Qty')}
+                  </span>
+                  ${lastRawScan ? `<span class="font-mono text-[11px] text-on-primary-container">Kode: ${Fmt.esc(lastRawScan)}</span>` : ''}
+                </div>
+                <p class="text-sm font-bold truncate mt-1">${Fmt.esc(loc.Zona_Area || 'Area Gudang')}</p>
+                <p class="text-[11px] text-on-primary-container font-mono">Barcode: ${Fmt.esc(loc.Kode_Barcode || ('LOC-' + canonicalCode))}</p>
               </div>
             </div>
             <button type="button" id="btn-print-loc-thermal" class="px-3 py-1.5 rounded-full bg-white text-primary-container text-xs font-bold flex items-center gap-1 shadow-sm shrink-0 active:scale-95">
@@ -495,26 +573,68 @@ window.ViewsMobile = (function () {
               Label
             </button>
           </div>
-          <div class="grid grid-cols-3 gap-2 mt-3">
-            <div class="bg-white text-on-surface rounded-full py-1 px-2 flex items-center justify-center gap-1 text-xs font-semibold">
-              <span class="material-symbols-outlined text-[15px] text-primary-container">category</span>
-              <span>${items.length} Item</span>
+
+          <!-- Ringkasan Resume Qty Besar -->
+          <div class="grid grid-cols-3 gap-2 mt-3.5">
+            <div class="bg-white text-on-surface rounded-xl py-2 px-2.5 text-center shadow-sm">
+              <div class="text-[10px] uppercase font-bold text-text-secondary">Total Qty</div>
+              <div class="font-mono text-lg font-extrabold text-inbound-green tabular-nums leading-tight">${Fmt.num(totPcs)}</div>
+              <div class="text-[10px] text-text-secondary">pcs</div>
             </div>
-            <div class="bg-white text-on-surface rounded-full py-1 px-2 flex items-center justify-center gap-1 text-xs font-semibold tabular-nums">
-              <span class="material-symbols-outlined text-[15px] text-inbound-green">inventory_2</span>
-              <span>${Fmt.num(totPcs)} pcs</span>
+            <div class="bg-white text-on-surface rounded-xl py-2 px-2.5 text-center shadow-sm">
+              <div class="text-[10px] uppercase font-bold text-text-secondary">Kemasan</div>
+              <div class="font-mono text-lg font-extrabold text-secondary tabular-nums leading-tight">${Fmt.num(totKtn)}</div>
+              <div class="text-[10px] text-text-secondary">karton</div>
             </div>
-            <div class="bg-white text-on-surface rounded-full py-1 px-2 flex items-center justify-center gap-1 text-xs font-semibold tabular-nums">
-              <span class="material-symbols-outlined text-[15px] text-secondary">package_2</span>
-              <span>${Fmt.num(totKtn)} ktn</span>
+            <div class="bg-white text-on-surface rounded-xl py-2 px-2.5 text-center shadow-sm">
+              <div class="text-[10px] uppercase font-bold text-text-secondary">SKU / PO</div>
+              <div class="font-mono text-lg font-extrabold text-primary-container tabular-nums leading-tight">${items.length} <span class="text-xs font-semibold text-text-secondary">/ ${poCount} PO</span></div>
+              <div class="text-[10px] text-text-secondary">item aktif</div>
             </div>
           </div>
         </section>
 
         ${items.length ? `
+          <!-- Tabel Ringkas Resume Qty per Barang di Lokator -->
+          <section class="w-full rounded-xl bg-surface-white border border-border-crisp shadow-sm overflow-hidden">
+            <div class="px-4 py-2.5 bg-surface-container-low border-b border-border-crisp flex items-center justify-between">
+              <span class="text-xs font-bold text-on-surface uppercase tracking-wider">Resume Qty Lokator ${Fmt.esc(canonicalCode)}</span>
+              <span class="font-mono text-xs font-bold text-primary-container">${Fmt.num(totPcs)} pcs • ${Fmt.num(totKtn)} ktn</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr class="bg-bg-canvas text-text-secondary border-b border-border-crisp">
+                    <th class="py-2 px-3">Barang / Brand</th>
+                    <th class="py-2 px-2">PO / Warna / Size</th>
+                    <th class="py-2 px-2 text-right">Qty</th>
+                    <th class="py-2 px-3 text-right">Karton</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-border-crisp">
+                  ${items.map(it => `
+                    <tr>
+                      <td class="py-2 px-3 font-semibold text-on-surface">${Fmt.esc(it.Nama_Barang)} <span class="text-text-secondary font-normal">(${Fmt.esc(it.Brand)})</span></td>
+                      <td class="py-2 px-2 font-mono text-[11px] text-text-secondary">${Fmt.esc(it.PO_Buyer)} • ${Fmt.esc(it.Warna)}/${Fmt.esc(it.Size)}</td>
+                      <td class="py-2 px-2 text-right font-mono font-bold text-on-surface tabular-nums">${Fmt.num(it.Qty_Pcs)} ${Fmt.esc(it.Satuan || 'pcs')}</td>
+                      <td class="py-2 px-3 text-right font-mono tabular-nums text-text-secondary">${Fmt.num(it.Kemasan_Karton)}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+                <tfoot>
+                  <tr class="bg-bg-canvas font-bold border-t border-border-crisp">
+                    <td colspan="2" class="py-2 px-3 text-on-surface">TOTAL DI LOKATOR ${Fmt.esc(canonicalCode)}</td>
+                    <td class="py-2 px-2 text-right font-mono text-inbound-green tabular-nums">${Fmt.num(totPcs)} pcs</td>
+                    <td class="py-2 px-3 text-right font-mono text-secondary tabular-nums">${Fmt.num(totKtn)} ktn</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </section>
+
           <div class="relative flex items-center w-full h-11 rounded-lg bg-surface-white border border-border-crisp px-3 gap-2">
             <span class="material-symbols-outlined text-text-secondary text-[20px]">search</span>
-            <input id="scan-local-search" type="text" value="${Fmt.esc(filterText || '')}" placeholder="Cari barang, Brand, PO di ${Fmt.esc(kode)}..."
+            <input id="scan-local-search" type="text" value="${Fmt.esc(filterText || '')}" placeholder="Filter barang, Brand, PO di ${Fmt.esc(canonicalCode)}..."
               class="w-full h-full bg-transparent text-sm text-on-surface focus:outline-none" />
           </div>
         ` : ''}
@@ -525,13 +645,13 @@ window.ViewsMobile = (function () {
               <span class="material-symbols-outlined text-[32px]">shelves</span>
             </div>
             <div>
-              <h3 class="font-bold text-base text-on-surface">Lokator ${Fmt.esc(kode)} saat ini kosong</h3>
+              <h3 class="font-bold text-base text-on-surface">Lokator ${Fmt.esc(canonicalCode)} saat ini kosong (0 pcs)</h3>
               <p class="text-xs text-text-secondary mt-1">Belum ada barang jadi yang tersimpan di lokasi ini.</p>
             </div>
-            <button type="button" onclick="App.go('masuk', { lokator: '${Fmt.esc(kode)}' })"
+            <button type="button" onclick="App.go('masuk', { lokator: '${Fmt.esc(canonicalCode)}' })"
               class="touch-btn px-5 py-2.5 rounded-xl bg-inbound-green text-white text-sm font-bold flex items-center gap-1.5 shadow-sm">
               <span class="material-symbols-outlined text-[18px]">add</span>
-              Input Barang Masuk ke ${Fmt.esc(kode)}
+              Input Barang Masuk ke ${Fmt.esc(canonicalCode)}
             </button>
           </div>
         ` : !filtered.length ? `
@@ -566,15 +686,21 @@ window.ViewsMobile = (function () {
               <p class="text-sm font-bold text-on-surface tabular-nums">${Fmt.num(it.Qty_Pcs)} ${Fmt.esc(it.Satuan || 'pcs')} • ${Fmt.num(it.Kemasan_Karton)} karton</p>
               <p class="text-xs text-text-secondary">Ket: ${Fmt.esc(it.Keterangan || '-')}</p>
             </div>
-            <div class="flex items-center justify-end gap-2">
+            <div class="flex flex-wrap items-center justify-end gap-2">
               <button type="button" data-card-label="${Fmt.esc(it.ID_Stok)}" class="px-3 py-1.5 rounded-full bg-surface-container-low text-on-surface text-xs font-semibold flex items-center gap-1">
                 <span class="material-symbols-outlined text-[15px]">barcode</span> Label
               </button>
-              <button type="button" onclick="App.go('keluar', { lokator: '${Fmt.esc(kode)}', idStok: '${Fmt.esc(it.ID_Stok)}' })"
+              ${isMgr ? `
+                <button type="button" onclick="App.go('perbaikan-data', { idStok: '${Fmt.esc(it.ID_Stok)}' })"
+                  class="px-3 py-1.5 rounded-full bg-primary-fixed text-primary-container text-xs font-semibold flex items-center gap-1">
+                  <span class="material-symbols-outlined text-[15px]">edit</span> Perbaiki
+                </button>
+              ` : ''}
+              <button type="button" onclick="App.go('keluar', { lokator: '${Fmt.esc(canonicalCode)}', idStok: '${Fmt.esc(it.ID_Stok)}' })"
                 class="px-3 py-1.5 rounded-full bg-tertiary-fixed text-outbound-orange text-xs font-semibold flex items-center gap-1">
                 <span class="material-symbols-outlined text-[15px]">output</span> Keluar
               </button>
-              <button type="button" onclick="App.go('pindah', { lokator: '${Fmt.esc(kode)}', idStok: '${Fmt.esc(it.ID_Stok)}' })"
+              <button type="button" onclick="App.go('pindah', { lokator: '${Fmt.esc(canonicalCode)}', idStok: '${Fmt.esc(it.ID_Stok)}' })"
                 class="px-3 py-1.5 rounded-full bg-secondary-fixed text-secondary text-xs font-semibold flex items-center gap-1">
                 <span class="material-symbols-outlined text-[15px]">swap_horiz</span> Pindah
               </button>
@@ -587,9 +713,9 @@ window.ViewsMobile = (function () {
         StrukUI.pratinjau({
           kode: 'LABEL_LOKATOR',
           data: {
-            KODE_LOKATOR: kode,
+            KODE_LOKATOR: canonicalCode,
             ZONA_AREA: loc.Zona_Area || 'Gudang Barang Jadi',
-            KODE_BARCODE: loc.Kode_Barcode || ('LOC-' + kode)
+            KODE_BARCODE: loc.Kode_Barcode || ('LOC-' + canonicalCode)
           }
         });
       });
@@ -608,7 +734,7 @@ window.ViewsMobile = (function () {
       const localSearch = document.getElementById('scan-local-search');
       if (localSearch) {
         localSearch.addEventListener('input', (e) => {
-          renderLocatorBody(kode, e.target.value);
+          renderLocatorBody(canonicalCode, e.target.value);
           const inp = document.getElementById('scan-local-search');
           if (inp) {
             inp.focus();
@@ -616,24 +742,117 @@ window.ViewsMobile = (function () {
           }
         });
       }
+
+      if (opts.scrollToResult) {
+        setTimeout(() => {
+          area.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 80);
+      }
+    };
+
+    const handleDecodedCode = (rawText, sourceLabel) => {
+      const cleaned = String(rawText || '').trim();
+      if (!cleaned) return;
+      const match = Store.findLocatorByScan(cleaned);
+      if (match) {
+        Scanner.playBeep();
+        Toast.show('Lokator ' + match.Kode_Lokator + ' ditemukan', 'success');
+        renderLocatorBody(match.Kode_Lokator, '', {
+          source: sourceLabel || 'Hasil Scan Barcode',
+          rawScan: cleaned,
+          scrollToResult: true
+        });
+        return;
+      }
+
+      // Fallback: cek apakah barcode adalah label barang / PO Buyer
+      const stockMatches = Store.findStockByScan(cleaned);
+      if (stockMatches.length) {
+        Scanner.playBeep();
+        const firstLoc = stockMatches[0].Lokator;
+        Toast.show('Barang "' + stockMatches[0].Nama_Barang + '" ditemukan di lokator ' + firstLoc, 'success');
+        renderLocatorBody(firstLoc, stockMatches[0].PO_Buyer || '', {
+          source: 'Scan Label Barang',
+          rawScan: cleaned,
+          scrollToResult: true
+        });
+        return;
+      }
+
+      Toast.show('Barcode terbaca "' + cleaned + '" — tidak cocok dengan Master Lokator.', 'warning');
+    };
+
+    _scanRefreshFn = () => {
+      if (selectedCode) renderLocatorBody(selectedCode, '');
     };
 
     renderLocatorBody(selectedCode, '');
 
     document.querySelectorAll('[data-quick-loc]').forEach(b => {
-      b.addEventListener('click', () => renderLocatorBody(b.getAttribute('data-quick-loc'), ''));
+      b.addEventListener('click', () => renderLocatorBody(b.getAttribute('data-quick-loc'), '', {
+        source: 'Pilihan Manual',
+        rawScan: '',
+        scrollToResult: true
+      }));
     });
     document.getElementById('scan-loc-select').addEventListener('change', (e) => {
-      renderLocatorBody(e.target.value, '');
+      renderLocatorBody(e.target.value, '', {
+        source: 'Pilihan Manual',
+        rawScan: '',
+        scrollToResult: Boolean(e.target.value)
+      });
     });
 
-    document.getElementById('qa-masuk').addEventListener('click', () => App.go('masuk', { lokator: selectedCode }));
-    document.getElementById('qa-keluar').addEventListener('click', () => App.go('keluar', { lokator: selectedCode }));
-    document.getElementById('qa-pindah').addEventListener('click', () => App.go('pindah', { lokator: selectedCode }));
-    document.getElementById('qa-sto').addEventListener('click', () => App.go('sto', { lokator: selectedCode }));
+    document.getElementById('scan-manual-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const inp = document.getElementById('scan-manual-input');
+      const v = inp.value.trim();
+      if (!v) return Toast.show('Masukkan atau scan kode barcode lokator terlebih dahulu.', 'warning');
+      handleDecodedCode(v, 'Scan / Input Kode');
+      inp.select();
+    });
 
-    // Toggle & Torch kamera
+    document.getElementById('scan-file-input').addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (!file) return;
+      try {
+        Toast.show('Membaca barcode dari foto...', 'info');
+        const text = await Scanner.scanImageFile(file);
+        handleDecodedCode(text, 'Scan Foto Barcode');
+      } catch (err) {
+        Toast.show('Barcode/QR tidak terbaca di gambar tersebut. Pastikan foto tajam dan terang.', 'error');
+      }
+    });
+
+    const requireLoc = () => {
+      if (selectedCode) return selectedCode;
+      return (locs[0] && locs[0].Kode_Lokator) || 'A1';
+    };
+    document.getElementById('qa-masuk').addEventListener('click', () => App.go('masuk', { lokator: requireLoc() }));
+    document.getElementById('qa-keluar').addEventListener('click', () => App.go('keluar', { lokator: requireLoc() }));
+    document.getElementById('qa-pindah').addEventListener('click', () => App.go('pindah', { lokator: requireLoc() }));
+    document.getElementById('qa-sto').addEventListener('click', () => App.go('sto', { lokator: requireLoc() }));
+
+    // Toggle, Switch Camera & Torch
     let camOpen = true;
+    const startCam = () => {
+      const errEl = document.getElementById('scan-cam-err');
+      if (errEl) errEl.classList.add('hidden');
+      Scanner.start('scan-qr-reader', (decodedText) => {
+        const now = Date.now();
+        if (decodedText === lastScanText && (now - lastScanTime) < 2500) return;
+        lastScanText = decodedText;
+        lastScanTime = now;
+        handleDecodedCode(decodedText, 'Kamera Scan');
+      }, (errMsg) => {
+        if (errEl) {
+          errEl.textContent = errMsg;
+          errEl.classList.remove('hidden');
+        }
+      });
+    };
+
     document.getElementById('btn-toggle-cam').addEventListener('click', async () => {
       camOpen = !camOpen;
       const body = document.getElementById('cam-body');
@@ -647,25 +866,9 @@ window.ViewsMobile = (function () {
         await Scanner.stop();
       }
     });
+    document.getElementById('btn-switch-cam').addEventListener('click', () => Scanner.switchCamera());
     document.getElementById('btn-torch').addEventListener('click', () => Scanner.toggleTorch());
 
-    const startCam = () => {
-      Scanner.start('scan-qr-reader', (decodedText) => {
-        const match = Store.findLocatorByScan(decodedText);
-        if (match) {
-          Toast.show('Lokator terdeteksi: ' + match.Kode_Lokator, 'success');
-          renderLocatorBody(match.Kode_Lokator, '');
-        } else {
-          Toast.show('Barcode terbaca "' + decodedText + '" — tidak cocok dengan Master Lokator.', 'warning');
-        }
-      }, (errMsg) => {
-        const errEl = document.getElementById('scan-cam-err');
-        if (errEl) {
-          errEl.textContent = errMsg;
-          errEl.classList.remove('hidden');
-        }
-      });
-    };
     startCam();
   }
 
@@ -1529,6 +1732,7 @@ window.ViewsMobile = (function () {
     wrapMobileShell,
     renderBeranda,
     renderScan,
+    refreshScanResult,
     renderMasuk,
     renderKeluar,
     renderPindah,

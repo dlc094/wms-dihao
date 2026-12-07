@@ -47,8 +47,10 @@ window.ViewsDesktop = (function () {
 
           <nav class="flex flex-col gap-1">
             ${navBtn('dashboard', 'dashboard', 'Dashboard')}
-            ${navBtn('beranda', 'qr_code_scanner', 'Mode Operasi HP')}
+            ${navBtn('scan', 'qr_code_scanner', 'Scan Barcode')}
+            ${navBtn('beranda', 'smartphone', 'Mode Operasi HP')}
             ${navBtn('approval-sto', 'fact_check', 'Approval STO', pendingSto > 0 ? pendingSto : '')}
+            ${navBtn('perbaikan-data', 'edit_square', 'Perbaikan Data')}
             ${navBtn('laporan', 'assignment', 'Laporan Stok & Log')}
             ${navBtn('master-lokator', 'qr_code_2', 'Master Lokator & Label')}
             ${isOwn ? navBtn('manajemen-user', 'manage_accounts', 'Akun, Audit & Sistem') : ''}
@@ -587,6 +589,8 @@ window.ViewsDesktop = (function () {
               <option value="KELUAR_BUYER">KELUAR BUYER</option>
               <option value="PINDAH_LOKASI">PINDAH LOKASI</option>
               <option value="PENYESUAIAN_STO">PENYESUAIAN STO</option>
+              <option value="KOREKSI_DATA">KOREKSI DATA</option>
+              <option value="BATAL_TRANSAKSI">BATAL TRANSAKSI</option>
             </select>
             <button type="button" id="rep-reset" class="h-9 px-2 rounded-lg text-primary-container font-bold hover:bg-primary-fixed/40">Reset Filter</button>
           </div>
@@ -656,6 +660,8 @@ window.ViewsDesktop = (function () {
         return;
       }
 
+      const isMgr = Store.isManagerOrOwner();
+
       if (activeTab === 'stok') {
         wrap.innerHTML = `
           <div class="hidden md:block overflow-x-auto">
@@ -666,6 +672,7 @@ window.ViewsDesktop = (function () {
                   <th class="py-3 px-2">PO Buyer</th><th class="py-3 px-2">PO Internal</th><th class="py-3 px-2">Warna</th>
                   <th class="py-3 px-2">Size</th><th class="py-3 px-2 text-right">Qty (pcs)</th><th class="py-3 px-2 text-right">Karton</th>
                   <th class="py-3 px-2">Satuan</th><th class="py-3 px-3">Keterangan</th>
+                  ${isMgr ? `<th class="py-3 px-2 text-right">Aksi</th>` : ''}
                 </tr>
               </thead>
               <tbody class="divide-y divide-border-crisp">
@@ -682,6 +689,7 @@ window.ViewsDesktop = (function () {
                     <td class="py-2.5 px-2 text-right font-mono tabular-nums">${Fmt.num(s.Kemasan_Karton)}</td>
                     <td class="py-2.5 px-2">${Fmt.esc(s.Satuan)}</td>
                     <td class="py-2.5 px-3 text-text-secondary">${Fmt.esc(s.Keterangan || '-')}</td>
+                    ${isMgr ? `<td class="py-2.5 px-2 text-right"><button type="button" onclick="App.go('perbaikan-data', { tab: 'stok', idStok: '${Fmt.esc(s.ID_Stok)}' })" class="px-2 py-1 rounded bg-primary-fixed text-primary-container font-bold">Perbaiki</button></td>` : ''}
                   </tr>
                 `).join('')}
               </tbody>
@@ -697,7 +705,7 @@ window.ViewsDesktop = (function () {
                 <div class="text-xs font-mono text-text-secondary">${Fmt.esc(s.PO_Buyer)} • ${Fmt.esc(s.PO_Internal)} • ${Fmt.esc(s.Warna)}/${Fmt.esc(s.Size)}</div>
                 <div class="flex items-center justify-between text-xs pt-1">
                   <span class="font-bold text-on-surface tabular-nums">${Fmt.num(s.Qty_Pcs)} ${Fmt.esc(s.Satuan)} • ${Fmt.num(s.Kemasan_Karton)} ktn</span>
-                  <span class="text-text-secondary truncate max-w-[160px]">${Fmt.esc(s.Keterangan || '')}</span>
+                  ${isMgr ? `<button type="button" onclick="App.go('perbaikan-data', { tab: 'stok', idStok: '${Fmt.esc(s.ID_Stok)}' })" class="px-2.5 py-1 rounded bg-primary-fixed text-primary-container font-bold">Perbaiki</button>` : `<span class="text-text-secondary truncate max-w-[160px]">${Fmt.esc(s.Keterangan || '')}</span>`}
                 </div>
               </div>
             `).join('')}
@@ -723,7 +731,9 @@ window.ViewsDesktop = (function () {
                 </tr>
               </thead>
               <tbody class="divide-y divide-border-crisp">
-                ${slice.map((l, idx) => `
+                ${slice.map((l, idx) => {
+                  const canFix = isMgr && ['MASUK_PRODUKSI', 'KELUAR_BUYER', 'PINDAH_LOKASI'].includes(l.Jenis_Transaksi) && String(l.Keterangan || '').indexOf('[DIBATALKAN') === -1;
+                  return `
                   <tr class="hover:bg-surface-container-low/50">
                     <td class="py-2.5 px-3 whitespace-nowrap text-text-secondary">${Fmt.dateTime(l.Timestamp)}</td>
                     <td class="py-2.5 px-2">${Fmt.trxBadge(l.Jenis_Transaksi)}</td>
@@ -734,14 +744,19 @@ window.ViewsDesktop = (function () {
                     <td class="py-2.5 px-2 text-right font-mono tabular-nums">${Fmt.num(l.Kemasan_Karton)}</td>
                     <td class="py-2.5 px-2">${Fmt.esc(l.Petugas_Nama)}</td>
                     <td class="py-2.5 px-3 text-text-secondary">${Fmt.esc(l.Keterangan || '-')}</td>
-                    <td class="py-2.5 px-2 text-right"><button type="button" data-print-trx="${idx}" class="px-2 py-1 rounded bg-surface-container-low text-primary-container font-bold">Cetak</button></td>
+                    <td class="py-2.5 px-2 text-right whitespace-nowrap">
+                      <button type="button" data-print-trx="${idx}" class="px-2 py-1 rounded bg-surface-container-low text-primary-container font-bold">Cetak</button>
+                      ${canFix ? `<button type="button" onclick="App.go('perbaikan-data', { tab: 'transaksi', idTrx: '${Fmt.esc(l.ID_Transaksi)}' })" class="px-2 py-1 rounded bg-primary-fixed text-primary-container font-bold ml-1">Perbaiki</button>` : ''}
+                    </td>
                   </tr>
-                `).join('')}
+                `; }).join('')}
               </tbody>
             </table>
           </div>
           <div class="md:hidden divide-y divide-border-crisp">
-            ${slice.map((l, idx) => `
+            ${slice.map((l, idx) => {
+              const canFix = isMgr && ['MASUK_PRODUKSI', 'KELUAR_BUYER', 'PINDAH_LOKASI'].includes(l.Jenis_Transaksi) && String(l.Keterangan || '').indexOf('[DIBATALKAN') === -1;
+              return `
               <div class="p-3.5 flex flex-col gap-1.5">
                 <div class="flex items-center justify-between gap-2">
                   ${Fmt.trxBadge(l.Jenis_Transaksi)}
@@ -751,10 +766,13 @@ window.ViewsDesktop = (function () {
                 <div class="text-xs font-mono text-text-secondary">${Fmt.esc(l.Lokator_Asal)} → ${Fmt.esc(l.Lokator_Tujuan)} • ${Fmt.esc(l.PO_Buyer)}</div>
                 <div class="flex items-center justify-between text-xs pt-1">
                   <span class="font-bold tabular-nums">${Fmt.num(l.Qty_Pcs)} ${Fmt.esc(l.Satuan)} (${Fmt.num(l.Kemasan_Karton)} ktn) • ${Fmt.esc(l.Petugas_Nama)}</span>
-                  <button type="button" data-print-trx="${idx}" class="px-2.5 py-1 rounded bg-surface-container-low text-primary-container font-bold">Struk</button>
+                  <div class="flex gap-1.5">
+                    <button type="button" data-print-trx="${idx}" class="px-2.5 py-1 rounded bg-surface-container-low text-primary-container font-bold">Struk</button>
+                    ${canFix ? `<button type="button" onclick="App.go('perbaikan-data', { tab: 'transaksi', idTrx: '${Fmt.esc(l.ID_Transaksi)}' })" class="px-2.5 py-1 rounded bg-primary-fixed text-primary-container font-bold">Perbaiki</button>` : ''}
+                  </div>
                 </div>
               </div>
-            `).join('')}
+            `; }).join('')}
           </div>
           <div class="px-4 py-3 bg-bg-canvas border-t border-border-crisp flex items-center justify-between text-xs">
             <span class="text-text-secondary">Menampilkan ${slice.length} dari ${rows.length} log</span>
@@ -1322,12 +1340,486 @@ window.ViewsDesktop = (function () {
     });
   }
 
+  // --------------------------------------------------------------------------
+  // 13. PERBAIKAN DATA STOK & KOREKSI / PEMBATALAN TRANSAKSI (MANAGER / OWNER)
+  // --------------------------------------------------------------------------
+  function renderPerbaikanData(params) {
+    params = params || {};
+    let tab = params.tab === 'transaksi' ? 'transaksi' : 'stok';
+    let search = '';
+    let filterLok = '';
+    const locs = Store.getActiveLocators();
+
+    const html = `
+      <div class="flex flex-col gap-4">
+        <div class="flex flex-wrap items-center justify-between gap-3 bg-surface-white p-4 rounded-xl border border-border-crisp shadow-sm">
+          <div>
+            <span class="font-mono text-xs text-danger-red font-bold uppercase tracking-wider">Manager &amp; Owner • Audit Tercatat</span>
+            <h2 class="text-lg font-bold text-on-surface">Perbaikan Data yang Sudah Diinput</h2>
+            <p class="text-xs text-text-secondary">Koreksi salah ketik identitas barang, lokator, qty/karton, atau batalkan transaksi yang keliru. Setiap perubahan tercatat di Log &amp; Audit.</p>
+          </div>
+          <div class="inline-flex p-1 rounded-xl bg-surface-container-low text-xs font-bold">
+            <button type="button" id="fix-tab-stok" class="px-3.5 py-2 rounded-lg transition-all">Koreksi Data Stok</button>
+            <button type="button" id="fix-tab-trx" class="px-3.5 py-2 rounded-lg transition-all">Koreksi / Batal Transaksi</button>
+          </div>
+        </div>
+
+        <div class="bg-surface-white rounded-xl p-3.5 border border-border-crisp shadow-sm grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+          <div class="sm:col-span-8 relative">
+            <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary text-[19px]">search</span>
+            <input id="fix-search" type="text" placeholder="Cari Nama Barang, Brand, PO Buyer, PO Internal, ID..."
+              class="w-full h-10 pl-9 pr-3 rounded-lg bg-bg-canvas border border-border-crisp text-sm focus:outline-none focus:ring-2 focus:ring-primary-container" />
+          </div>
+          <div class="sm:col-span-4">
+            <select id="fix-lok" class="w-full h-10 px-3 rounded-lg bg-bg-canvas border border-border-crisp text-xs font-semibold">
+              <option value="">Semua Lokator</option>
+              ${locs.map(l => `<option value="${Fmt.esc(l.Kode_Lokator)}">${Fmt.esc(l.Kode_Lokator)} — ${Fmt.esc(l.Zona_Area)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+
+        <div id="fix-list-wrap" class="bg-surface-white rounded-xl border border-border-crisp shadow-sm overflow-hidden"></div>
+      </div>
+    `;
+
+    wrapDesktopShell('perbaikan-data', 'Perbaikan Data', html);
+
+    const openEditStockModal = (item) => {
+      if (!item) return;
+      Modal.open(`
+        <div class="p-4 border-b border-border-crisp flex items-center justify-between">
+          <div>
+            <span class="text-[11px] font-mono font-bold text-primary-container uppercase">${Fmt.esc(item.ID_Stok)}</span>
+            <h3 class="font-bold text-base text-on-surface">Perbaiki Data Stok</h3>
+          </div>
+          <button type="button" onclick="Modal.close()" class="w-8 h-8 rounded-full hover:bg-bg-canvas flex items-center justify-center"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <form id="fix-stok-form" class="p-4 flex flex-col gap-3 overflow-y-auto">
+          <div>
+            <label class="text-xs font-semibold block mb-1">Lokator *</label>
+            <select id="fs-lok" required class="w-full h-10 px-3 rounded-lg border border-border-crisp bg-bg-canvas text-sm font-semibold">
+              ${locs.map(l => `<option value="${Fmt.esc(l.Kode_Lokator)}" ${l.Kode_Lokator === item.Lokator ? 'selected' : ''}>${Fmt.esc(l.Kode_Lokator)} — ${Fmt.esc(l.Zona_Area)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div><label class="text-xs font-semibold block mb-1">Nama Barang *</label><input id="fs-nama" required value="${Fmt.esc(item.Nama_Barang)}" class="w-full h-10 px-3 rounded-lg border border-border-crisp bg-bg-canvas text-sm" /></div>
+            <div><label class="text-xs font-semibold block mb-1">Brand *</label><input id="fs-brand" required value="${Fmt.esc(item.Brand)}" class="w-full h-10 px-3 rounded-lg border border-border-crisp bg-bg-canvas text-sm" /></div>
+            <div><label class="text-xs font-semibold block mb-1">PO Buyer *</label><input id="fs-pob" required value="${Fmt.esc(item.PO_Buyer)}" class="w-full h-10 px-3 rounded-lg border border-border-crisp bg-bg-canvas font-mono text-xs" /></div>
+            <div><label class="text-xs font-semibold block mb-1">PO Internal *</label><input id="fs-poi" required value="${Fmt.esc(item.PO_Internal)}" class="w-full h-10 px-3 rounded-lg border border-border-crisp bg-bg-canvas font-mono text-xs" /></div>
+            <div><label class="text-xs font-semibold block mb-1">Warna *</label><input id="fs-warna" required value="${Fmt.esc(item.Warna)}" class="w-full h-10 px-3 rounded-lg border border-border-crisp bg-bg-canvas text-sm" /></div>
+            <div><label class="text-xs font-semibold block mb-1">Size *</label><input id="fs-size" required value="${Fmt.esc(item.Size)}" class="w-full h-10 px-3 rounded-lg border border-border-crisp bg-bg-canvas text-sm" /></div>
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            <div><label class="text-xs font-semibold block mb-1">Qty (pcs) *</label><input id="fs-qty" type="number" min="0" required value="${Number(item.Qty_Pcs || 0)}" class="w-full h-10 px-2 rounded-lg border border-border-crisp bg-bg-canvas font-mono text-sm font-bold text-center" /></div>
+            <div><label class="text-xs font-semibold block mb-1">Karton *</label><input id="fs-ktn" type="number" min="0" required value="${Number(item.Kemasan_Karton || 0)}" class="w-full h-10 px-2 rounded-lg border border-border-crisp bg-bg-canvas font-mono text-sm font-bold text-center" /></div>
+            <div>
+              <label class="text-xs font-semibold block mb-1">Satuan *</label>
+              <select id="fs-sat" class="w-full h-10 px-2 rounded-lg border border-border-crisp bg-bg-canvas text-sm font-semibold">
+                ${['Pcs', 'Lusin', 'Set', 'Karton'].map(u => `<option value="${u}" ${u === (item.Satuan || 'Pcs') ? 'selected' : ''}>${u}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+          <div><label class="text-xs font-semibold block mb-1">Keterangan Barang</label><input id="fs-ket" value="${Fmt.esc(item.Keterangan || '')}" class="w-full h-10 px-3 rounded-lg border border-border-crisp bg-bg-canvas text-sm" /></div>
+          <div><label class="text-xs font-bold text-danger-red block mb-1">Alasan Perbaikan *</label><input id="fs-alasan" required placeholder="Misal: Salah ketik PO Buyer / salah input qty" class="w-full h-10 px-3 rounded-lg border border-danger-red/40 bg-danger-badge-bg/20 text-sm" /></div>
+          <div class="flex gap-2 pt-1">
+            <button type="button" onclick="Modal.close()" class="flex-1 h-11 rounded-xl border border-border-crisp text-sm font-bold text-text-secondary">Batal</button>
+            <button type="submit" id="fs-submit" class="flex-1 h-11 rounded-xl bg-primary-container text-white text-sm font-bold">Simpan Perbaikan</button>
+          </div>
+        </form>
+      `, 'md:max-w-xl');
+
+      document.getElementById('fix-stok-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = document.getElementById('fs-submit');
+        btn.disabled = true;
+        btn.textContent = 'Menyimpan...';
+        const res = await Api.call('stok.koreksi', {
+          ID_Stok: item.ID_Stok,
+          Lokator: document.getElementById('fs-lok').value,
+          Nama_Barang: document.getElementById('fs-nama').value.trim(),
+          Brand: document.getElementById('fs-brand').value.trim(),
+          PO_Buyer: document.getElementById('fs-pob').value.trim(),
+          PO_Internal: document.getElementById('fs-poi').value.trim(),
+          Warna: document.getElementById('fs-warna').value.trim(),
+          Size: document.getElementById('fs-size').value.trim(),
+          Qty_Pcs: Number(document.getElementById('fs-qty').value),
+          Kemasan_Karton: Number(document.getElementById('fs-ktn').value || 0),
+          Satuan: document.getElementById('fs-sat').value,
+          Keterangan: document.getElementById('fs-ket').value.trim(),
+          alasan: document.getElementById('fs-alasan').value.trim()
+        });
+        if (res.success) {
+          Store.patchAfterWrite(res.data);
+          Toast.show(res.message, 'success');
+          Modal.close();
+          renderBody();
+        } else {
+          Toast.show(res.message || 'Gagal memperbaiki data stok.', 'error');
+          btn.disabled = false;
+          btn.textContent = 'Simpan Perbaikan';
+        }
+      });
+    };
+
+    const openDeleteStockModal = (item) => {
+      if (!item) return;
+      Modal.open(`
+        <div class="p-4 border-b border-border-crisp flex items-center justify-between">
+          <h3 class="font-bold text-base text-danger-red">Hapus Data Stok Salah Input</h3>
+          <button type="button" onclick="Modal.close()" class="w-8 h-8 rounded-full hover:bg-bg-canvas flex items-center justify-center"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <form id="del-stok-form" class="p-4 flex flex-col gap-3">
+          <div class="rounded-xl bg-danger-badge-bg/50 border border-danger-red/30 p-3 text-xs text-danger-badge-text">
+            Anda akan menghapus baris stok <b>${Fmt.esc(item.Nama_Barang)}</b> (${Fmt.num(item.Qty_Pcs)} pcs / ${Fmt.num(item.Kemasan_Karton)} ktn) di lokator <b>${Fmt.esc(item.Lokator)}</b>. Riwayat penghapusan akan tercatat di Log &amp; Audit.
+          </div>
+          <div>
+            <label class="text-xs font-bold text-on-surface block mb-1">Alasan Penghapusan *</label>
+            <input id="ds-alasan" required placeholder="Misal: Double input barang masuk" class="w-full h-11 px-3 rounded-lg border border-border-crisp bg-bg-canvas text-sm" />
+          </div>
+          <div class="flex gap-2">
+            <button type="button" onclick="Modal.close()" class="flex-1 h-11 rounded-xl border border-border-crisp text-sm font-bold text-text-secondary">Batal</button>
+            <button type="submit" id="ds-submit" class="flex-1 h-11 rounded-xl bg-danger-red text-white text-sm font-bold">Ya, Hapus Stok</button>
+          </div>
+        </form>
+      `);
+      document.getElementById('del-stok-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = document.getElementById('ds-submit');
+        btn.disabled = true;
+        btn.textContent = 'Menghapus...';
+        const res = await Api.call('stok.hapus', {
+          ID_Stok: item.ID_Stok,
+          alasan: document.getElementById('ds-alasan').value.trim()
+        });
+        if (res.success) {
+          Store.patchAfterWrite(res.data);
+          Toast.show(res.message, 'success');
+          Modal.close();
+          renderBody();
+        } else {
+          Toast.show(res.message || 'Gagal menghapus stok.', 'error');
+          btn.disabled = false;
+          btn.textContent = 'Ya, Hapus Stok';
+        }
+      });
+    };
+
+    const openEditTrxModal = (tr) => {
+      if (!tr) return;
+      const jenis = String(tr.Jenis_Transaksi || '');
+      const lockAsal = jenis === 'MASUK_PRODUKSI';
+      const lockTujuan = jenis === 'KELUAR_BUYER';
+      Modal.open(`
+        <div class="p-4 border-b border-border-crisp flex items-center justify-between">
+          <div>
+            <span class="text-[11px] font-mono font-bold text-primary-container">${Fmt.esc(tr.ID_Transaksi)} • ${Fmt.esc(jenis)}</span>
+            <h3 class="font-bold text-base text-on-surface">Perbaiki Transaksi &amp; Saldo Stok</h3>
+          </div>
+          <button type="button" onclick="Modal.close()" class="w-8 h-8 rounded-full hover:bg-bg-canvas flex items-center justify-center"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <form id="fix-trx-form" class="p-4 flex flex-col gap-3 overflow-y-auto">
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="text-xs font-semibold block mb-1">Lokator Asal</label>
+              ${lockAsal ? `<input value="PRODUKSI" disabled class="w-full h-10 px-3 rounded-lg border border-border-crisp bg-slate-100 font-mono text-xs" />` : `
+                <select id="ft-asal" class="w-full h-10 px-3 rounded-lg border border-border-crisp bg-bg-canvas text-sm font-semibold">
+                  ${locs.map(l => `<option value="${Fmt.esc(l.Kode_Lokator)}" ${l.Kode_Lokator === tr.Lokator_Asal ? 'selected' : ''}>${Fmt.esc(l.Kode_Lokator)}</option>`).join('')}
+                </select>
+              `}
+            </div>
+            <div>
+              <label class="text-xs font-semibold block mb-1">Lokator Tujuan</label>
+              ${lockTujuan ? `<input value="BUYER" disabled class="w-full h-10 px-3 rounded-lg border border-border-crisp bg-slate-100 font-mono text-xs" />` : `
+                <select id="ft-tujuan" class="w-full h-10 px-3 rounded-lg border border-border-crisp bg-bg-canvas text-sm font-semibold">
+                  ${locs.map(l => `<option value="${Fmt.esc(l.Kode_Lokator)}" ${l.Kode_Lokator === tr.Lokator_Tujuan ? 'selected' : ''}>${Fmt.esc(l.Kode_Lokator)}</option>`).join('')}
+                </select>
+              `}
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div><label class="text-xs font-semibold block mb-1">Nama Barang *</label><input id="ft-nama" required value="${Fmt.esc(tr.Nama_Barang)}" class="w-full h-10 px-3 rounded-lg border border-border-crisp bg-bg-canvas text-sm" /></div>
+            <div><label class="text-xs font-semibold block mb-1">Brand *</label><input id="ft-brand" required value="${Fmt.esc(tr.Brand)}" class="w-full h-10 px-3 rounded-lg border border-border-crisp bg-bg-canvas text-sm" /></div>
+            <div><label class="text-xs font-semibold block mb-1">PO Buyer *</label><input id="ft-pob" required value="${Fmt.esc(tr.PO_Buyer)}" class="w-full h-10 px-3 rounded-lg border border-border-crisp bg-bg-canvas font-mono text-xs" /></div>
+            <div><label class="text-xs font-semibold block mb-1">PO Internal *</label><input id="ft-poi" required value="${Fmt.esc(tr.PO_Internal)}" class="w-full h-10 px-3 rounded-lg border border-border-crisp bg-bg-canvas font-mono text-xs" /></div>
+            <div><label class="text-xs font-semibold block mb-1">Warna *</label><input id="ft-warna" required value="${Fmt.esc(tr.Warna)}" class="w-full h-10 px-3 rounded-lg border border-border-crisp bg-bg-canvas text-sm" /></div>
+            <div><label class="text-xs font-semibold block mb-1">Size *</label><input id="ft-size" required value="${Fmt.esc(tr.Size)}" class="w-full h-10 px-3 rounded-lg border border-border-crisp bg-bg-canvas text-sm" /></div>
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            <div><label class="text-xs font-semibold block mb-1">Qty (pcs) *</label><input id="ft-qty" type="number" min="1" required value="${Number(tr.Qty_Pcs || 1)}" class="w-full h-10 px-2 rounded-lg border border-border-crisp bg-bg-canvas font-mono text-sm font-bold text-center" /></div>
+            <div><label class="text-xs font-semibold block mb-1">Karton *</label><input id="ft-ktn" type="number" min="0" required value="${Number(tr.Kemasan_Karton || 0)}" class="w-full h-10 px-2 rounded-lg border border-border-crisp bg-bg-canvas font-mono text-sm font-bold text-center" /></div>
+            <div>
+              <label class="text-xs font-semibold block mb-1">Satuan *</label>
+              <select id="ft-sat" class="w-full h-10 px-2 rounded-lg border border-border-crisp bg-bg-canvas text-sm font-semibold">
+                ${['Pcs', 'Lusin', 'Set', 'Karton'].map(u => `<option value="${u}" ${u === (tr.Satuan || 'Pcs') ? 'selected' : ''}>${u}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+          <div><label class="text-xs font-semibold block mb-1">Keterangan</label><input id="ft-ket" value="${Fmt.esc(tr.Keterangan || '')}" class="w-full h-10 px-3 rounded-lg border border-border-crisp bg-bg-canvas text-sm" /></div>
+          <div><label class="text-xs font-bold text-danger-red block mb-1">Alasan Koreksi *</label><input id="ft-alasan" required placeholder="Misal: Salah jumlah pcs pada input awal" class="w-full h-10 px-3 rounded-lg border border-danger-red/40 bg-danger-badge-bg/20 text-sm" /></div>
+          <div class="flex gap-2 pt-1">
+            <button type="button" onclick="Modal.close()" class="flex-1 h-11 rounded-xl border border-border-crisp text-sm font-bold text-text-secondary">Batal</button>
+            <button type="submit" id="ft-submit" class="flex-1 h-11 rounded-xl bg-primary-container text-white text-sm font-bold">Simpan Koreksi</button>
+          </div>
+        </form>
+      `, 'md:max-w-xl');
+
+      document.getElementById('fix-trx-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = document.getElementById('ft-submit');
+        btn.disabled = true;
+        btn.textContent = 'Menyimpan...';
+        const res = await Api.call('trx.koreksi', {
+          ID_Transaksi: tr.ID_Transaksi,
+          Lokator_Asal: lockAsal ? 'PRODUKSI' : document.getElementById('ft-asal').value,
+          Lokator_Tujuan: lockTujuan ? 'BUYER' : document.getElementById('ft-tujuan').value,
+          Nama_Barang: document.getElementById('ft-nama').value.trim(),
+          Brand: document.getElementById('ft-brand').value.trim(),
+          PO_Buyer: document.getElementById('ft-pob').value.trim(),
+          PO_Internal: document.getElementById('ft-poi').value.trim(),
+          Warna: document.getElementById('ft-warna').value.trim(),
+          Size: document.getElementById('ft-size').value.trim(),
+          Qty_Pcs: Number(document.getElementById('ft-qty').value),
+          Kemasan_Karton: Number(document.getElementById('ft-ktn').value || 0),
+          Satuan: document.getElementById('ft-sat').value,
+          Keterangan: document.getElementById('ft-ket').value.trim(),
+          alasan: document.getElementById('ft-alasan').value.trim()
+        });
+        if (res.success) {
+          Store.patchAfterWrite(res.data);
+          Toast.show(res.message, 'success');
+          Modal.close();
+          renderBody();
+        } else {
+          Toast.show(res.message || 'Gagal mengoreksi transaksi.', 'error');
+          btn.disabled = false;
+          btn.textContent = 'Simpan Koreksi';
+        }
+      });
+    };
+
+    const openVoidTrxModal = (tr) => {
+      if (!tr) return;
+      Modal.open(`
+        <div class="p-4 border-b border-border-crisp flex items-center justify-between">
+          <h3 class="font-bold text-base text-danger-red">Batalkan Transaksi ${Fmt.esc(tr.ID_Transaksi)}</h3>
+          <button type="button" onclick="Modal.close()" class="w-8 h-8 rounded-full hover:bg-bg-canvas flex items-center justify-center"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <form id="void-trx-form" class="p-4 flex flex-col gap-3">
+          <div class="rounded-xl bg-danger-badge-bg/50 border border-danger-red/30 p-3 text-xs text-danger-badge-text">
+            Transaksi <b>${Fmt.esc(tr.Jenis_Transaksi)}</b> (${Fmt.esc(tr.Nama_Barang)} • ${Fmt.num(tr.Qty_Pcs)} pcs • ${Fmt.esc(tr.Lokator_Asal)} → ${Fmt.esc(tr.Lokator_Tujuan)}) akan dibatalkan dan saldo stok otomatis dikembalikan.
+          </div>
+          <div><label class="text-xs font-bold block mb-1">Alasan Pembatalan *</label><input id="vt-alasan" required placeholder="Misal: Salah input transaksi ganda" class="w-full h-11 px-3 rounded-lg border border-border-crisp bg-bg-canvas text-sm" /></div>
+          <div class="flex gap-2">
+            <button type="button" onclick="Modal.close()" class="flex-1 h-11 rounded-xl border border-border-crisp text-sm font-bold text-text-secondary">Tutup</button>
+            <button type="submit" id="vt-submit" class="flex-1 h-11 rounded-xl bg-danger-red text-white text-sm font-bold">Batalkan Transaksi</button>
+          </div>
+        </form>
+      `);
+      document.getElementById('void-trx-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = document.getElementById('vt-submit');
+        btn.disabled = true;
+        btn.textContent = 'Memproses...';
+        const res = await Api.call('trx.batal', {
+          ID_Transaksi: tr.ID_Transaksi,
+          alasan: document.getElementById('vt-alasan').value.trim()
+        });
+        if (res.success) {
+          Store.patchAfterWrite(res.data);
+          Toast.show(res.message, 'success');
+          Modal.close();
+          renderBody();
+        } else {
+          Toast.show(res.message || 'Gagal membatalkan transaksi.', 'error');
+          btn.disabled = false;
+          btn.textContent = 'Batalkan Transaksi';
+        }
+      });
+    };
+
+    const renderBody = () => {
+      const bStok = document.getElementById('fix-tab-stok');
+      const bTrx = document.getElementById('fix-tab-trx');
+      bStok.className = tab === 'stok' ? 'px-3.5 py-2 rounded-lg bg-white text-primary-container shadow-sm' : 'px-3.5 py-2 rounded-lg text-text-secondary';
+      bTrx.className = tab === 'transaksi' ? 'px-3.5 py-2 rounded-lg bg-white text-primary-container shadow-sm' : 'px-3.5 py-2 rounded-lg text-text-secondary';
+
+      const wrap = document.getElementById('fix-list-wrap');
+      const q = search.toLowerCase();
+
+      if (tab === 'stok') {
+        const rows = Store.state.stock.filter(s => {
+          if (filterLok && s.Lokator !== filterLok) return false;
+          if (q && ![s.ID_Stok, s.Nama_Barang, s.Brand, s.PO_Buyer, s.PO_Internal, s.Warna, s.Size, s.Lokator].join(' ').toLowerCase().includes(q)) return false;
+          return true;
+        });
+
+        if (!rows.length) {
+          wrap.innerHTML = `<div class="p-10 text-center text-sm text-text-secondary">Tidak ada data stok yang sesuai filter.</div>`;
+          return;
+        }
+
+        wrap.innerHTML = `
+          <div class="hidden md:block overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="bg-bg-canvas text-text-secondary uppercase border-b border-border-crisp">
+                  <th class="py-3 px-3">Lokator</th><th class="py-3 px-3">Barang / Brand</th><th class="py-3 px-2">PO Buyer / Int</th>
+                  <th class="py-3 px-2">Warna / Size</th><th class="py-3 px-2 text-right">Qty</th><th class="py-3 px-2 text-right">Karton</th>
+                  <th class="py-3 px-3">Keterangan</th><th class="py-3 px-3 text-right">Perbaikan</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-border-crisp">
+                ${rows.map(s => `
+                  <tr class="hover:bg-surface-container-low/40">
+                    <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded bg-primary-fixed text-on-primary-fixed font-mono font-bold">${Fmt.esc(s.Lokator)}</span></td>
+                    <td class="py-2.5 px-3"><div class="font-bold text-on-surface">${Fmt.esc(s.Nama_Barang)}</div><div class="text-text-secondary">${Fmt.esc(s.Brand)}</div></td>
+                    <td class="py-2.5 px-2 font-mono">${Fmt.esc(s.PO_Buyer)}<div class="text-text-secondary">${Fmt.esc(s.PO_Internal)}</div></td>
+                    <td class="py-2.5 px-2">${Fmt.esc(s.Warna)} / <b>${Fmt.esc(s.Size)}</b></td>
+                    <td class="py-2.5 px-2 text-right font-mono font-bold tabular-nums">${Fmt.num(s.Qty_Pcs)} ${Fmt.esc(s.Satuan)}</td>
+                    <td class="py-2.5 px-2 text-right font-mono tabular-nums">${Fmt.num(s.Kemasan_Karton)}</td>
+                    <td class="py-2.5 px-3 text-text-secondary max-w-[180px] truncate">${Fmt.esc(s.Keterangan || '-')}</td>
+                    <td class="py-2.5 px-3 text-right whitespace-nowrap">
+                      <button type="button" data-edit-stok="${Fmt.esc(s.ID_Stok)}" class="px-2.5 py-1 rounded-lg bg-primary-fixed text-primary-container font-bold mr-1">Edit</button>
+                      <button type="button" data-del-stok="${Fmt.esc(s.ID_Stok)}" class="px-2.5 py-1 rounded-lg bg-danger-badge-bg text-danger-red font-bold">Hapus</button>
+                    </td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+          <div class="md:hidden divide-y divide-border-crisp">
+            ${rows.map(s => `
+              <div class="p-3.5 flex flex-col gap-2">
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <div class="font-bold text-sm text-on-surface">${Fmt.esc(s.Nama_Barang)} (${Fmt.esc(s.Brand)})</div>
+                    <div class="text-xs font-mono text-text-secondary">${Fmt.esc(s.PO_Buyer)} • ${Fmt.esc(s.Warna)}/${Fmt.esc(s.Size)}</div>
+                  </div>
+                  <span class="px-2 py-0.5 rounded bg-primary-fixed text-on-primary-fixed font-mono text-xs font-bold">${Fmt.esc(s.Lokator)}</span>
+                </div>
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-bold tabular-nums">${Fmt.num(s.Qty_Pcs)} ${Fmt.esc(s.Satuan)} • ${Fmt.num(s.Kemasan_Karton)} ktn</span>
+                  <div class="flex gap-1.5">
+                    <button type="button" data-edit-stok="${Fmt.esc(s.ID_Stok)}" class="px-3 py-1.5 rounded-lg bg-primary-fixed text-primary-container text-xs font-bold">Edit</button>
+                    <button type="button" data-del-stok="${Fmt.esc(s.ID_Stok)}" class="px-3 py-1.5 rounded-lg bg-danger-badge-bg text-danger-red text-xs font-bold">Hapus</button>
+                  </div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        `;
+
+        wrap.querySelectorAll('[data-edit-stok]').forEach(b => {
+          b.addEventListener('click', () => openEditStockModal(Store.state.stock.find(x => x.ID_Stok === b.getAttribute('data-edit-stok'))));
+        });
+        wrap.querySelectorAll('[data-del-stok]').forEach(b => {
+          b.addEventListener('click', () => openDeleteStockModal(Store.state.stock.find(x => x.ID_Stok === b.getAttribute('data-del-stok'))));
+        });
+      } else {
+        const rows = Store.state.logs.filter(l => {
+          if (filterLok && l.Lokator_Asal !== filterLok && l.Lokator_Tujuan !== filterLok) return false;
+          if (q && ![l.ID_Transaksi, l.Jenis_Transaksi, l.Nama_Barang, l.Brand, l.PO_Buyer, l.PO_Internal, l.Lokator_Asal, l.Lokator_Tujuan, l.Petugas_Nama, l.Keterangan].join(' ').toLowerCase().includes(q)) return false;
+          return true;
+        }).slice(0, 100);
+
+        if (!rows.length) {
+          wrap.innerHTML = `<div class="p-10 text-center text-sm text-text-secondary">Tidak ada riwayat transaksi yang sesuai filter.</div>`;
+          return;
+        }
+
+        const canCorrect = (l) => ['MASUK_PRODUKSI', 'KELUAR_BUYER', 'PINDAH_LOKASI'].includes(l.Jenis_Transaksi) && String(l.Keterangan || '').indexOf('[DIBATALKAN') === -1;
+
+        wrap.innerHTML = `
+          <div class="hidden md:block overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="bg-bg-canvas text-text-secondary uppercase border-b border-border-crisp">
+                  <th class="py-3 px-3">Waktu / ID</th><th class="py-3 px-2">Jenis</th><th class="py-3 px-3">Barang / PO</th>
+                  <th class="py-3 px-2">Rute</th><th class="py-3 px-2 text-right">Qty</th><th class="py-3 px-3">Keterangan</th>
+                  <th class="py-3 px-3 text-right">Perbaikan</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-border-crisp">
+                ${rows.map(l => {
+                  const okEdit = canCorrect(l);
+                  return `
+                    <tr class="hover:bg-surface-container-low/40">
+                      <td class="py-2.5 px-3 whitespace-nowrap"><div class="text-text-secondary">${Fmt.dateTime(l.Timestamp)}</div><div class="font-mono text-[11px]">${Fmt.esc(l.ID_Transaksi)}</div></td>
+                      <td class="py-2.5 px-2">${Fmt.trxBadge(l.Jenis_Transaksi)}</td>
+                      <td class="py-2.5 px-3"><div class="font-bold text-on-surface">${Fmt.esc(l.Nama_Barang)} (${Fmt.esc(l.Brand)})</div><div class="font-mono text-text-secondary">${Fmt.esc(l.PO_Buyer)} • ${Fmt.esc(l.Warna)}/${Fmt.esc(l.Size)}</div></td>
+                      <td class="py-2.5 px-2 font-mono">${Fmt.esc(l.Lokator_Asal)} → ${Fmt.esc(l.Lokator_Tujuan)}</td>
+                      <td class="py-2.5 px-2 text-right font-mono font-bold tabular-nums">${Fmt.num(l.Qty_Pcs)} ${Fmt.esc(l.Satuan)}<div class="font-normal text-text-secondary">${Fmt.num(l.Kemasan_Karton)} ktn</div></td>
+                      <td class="py-2.5 px-3 text-text-secondary max-w-[200px] truncate">${Fmt.esc(l.Keterangan || '-')}</td>
+                      <td class="py-2.5 px-3 text-right whitespace-nowrap">
+                        ${okEdit ? `
+                          <button type="button" data-edit-trx="${Fmt.esc(l.ID_Transaksi)}" class="px-2.5 py-1 rounded-lg bg-primary-fixed text-primary-container font-bold mr-1">Edit</button>
+                          <button type="button" data-void-trx="${Fmt.esc(l.ID_Transaksi)}" class="px-2.5 py-1 rounded-lg bg-danger-badge-bg text-danger-red font-bold">Batalkan</button>
+                        ` : `<span class="text-[11px] text-text-secondary italic">Terkunci</span>`}
+                      </td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+          <div class="md:hidden divide-y divide-border-crisp">
+            ${rows.map(l => {
+              const okEdit = canCorrect(l);
+              return `
+                <div class="p-3.5 flex flex-col gap-2">
+                  <div class="flex items-center justify-between gap-2">
+                    ${Fmt.trxBadge(l.Jenis_Transaksi)}
+                    <span class="text-[11px] text-text-secondary">${Fmt.dateTime(l.Timestamp)}</span>
+                  </div>
+                  <div class="font-bold text-sm text-on-surface">${Fmt.esc(l.Nama_Barang)} (${Fmt.esc(l.Brand)})</div>
+                  <div class="text-xs font-mono text-text-secondary">${Fmt.esc(l.Lokator_Asal)} → ${Fmt.esc(l.Lokator_Tujuan)} • ${Fmt.esc(l.PO_Buyer)} • ${Fmt.num(l.Qty_Pcs)} ${Fmt.esc(l.Satuan)}</div>
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs text-text-secondary truncate">${Fmt.esc(l.Keterangan || '-')}</span>
+                    ${okEdit ? `
+                      <div class="flex gap-1.5 shrink-0">
+                        <button type="button" data-edit-trx="${Fmt.esc(l.ID_Transaksi)}" class="px-2.5 py-1 rounded-lg bg-primary-fixed text-primary-container text-xs font-bold">Edit</button>
+                        <button type="button" data-void-trx="${Fmt.esc(l.ID_Transaksi)}" class="px-2.5 py-1 rounded-lg bg-danger-badge-bg text-danger-red text-xs font-bold">Batalkan</button>
+                      </div>
+                    ` : ''}
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `;
+
+        wrap.querySelectorAll('[data-edit-trx]').forEach(b => {
+          b.addEventListener('click', () => openEditTrxModal(Store.state.logs.find(x => x.ID_Transaksi === b.getAttribute('data-edit-trx'))));
+        });
+        wrap.querySelectorAll('[data-void-trx]').forEach(b => {
+          b.addEventListener('click', () => openVoidTrxModal(Store.state.logs.find(x => x.ID_Transaksi === b.getAttribute('data-void-trx'))));
+        });
+      }
+    };
+
+    renderBody();
+
+    document.getElementById('fix-tab-stok').addEventListener('click', () => { tab = 'stok'; renderBody(); });
+    document.getElementById('fix-tab-trx').addEventListener('click', () => { tab = 'transaksi'; renderBody(); });
+    document.getElementById('fix-search').addEventListener('input', (e) => { search = e.target.value; renderBody(); });
+    document.getElementById('fix-lok').addEventListener('change', (e) => { filterLok = e.target.value; renderBody(); });
+
+    if (params.idStok) {
+      const target = Store.state.stock.find(s => s.ID_Stok === params.idStok);
+      if (target) openEditStockModal(target);
+    } else if (params.idTrx) {
+      const targetTr = Store.state.logs.find(l => l.ID_Transaksi === params.idTrx);
+      if (targetTr) openEditTrxModal(targetTr);
+    }
+  }
+
   return {
     wrapDesktopShell,
     renderDashboard,
     renderApprovalSto,
     renderLaporan,
     renderMasterLokator,
-    renderManajemenUser
+    renderManajemenUser,
+    renderPerbaikanData
   };
 })();

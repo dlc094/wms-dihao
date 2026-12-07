@@ -132,13 +132,58 @@ window.Store = (function () {
     return state.locators.filter(l => String(l.Status_Aktif).toUpperCase() === 'AKTIF');
   }
 
+  function normalizeScanToken(s) {
+    return String(s || '')
+      .replace(/[\r\n\t\x00-\x1f\u200B-\u200D\uFEFF]/g, '')
+      .trim()
+      .toUpperCase();
+  }
+
+  function stripLocatorNoise(s) {
+    return normalizeScanToken(s)
+      .replace(/^LOC[-_\s]*/i, '')
+      .replace(/[-_\s]+/g, '');
+  }
+
   function findLocatorByScan(code) {
-    const q = String(code || '').trim().toUpperCase();
+    let q = normalizeScanToken(code);
     if (!q) return null;
+
+    // Jika barcode/QR berisi URL dengan parameter ?lokator=... atau #lokator=...
+    const urlMatch = q.match(/[?&#](?:LOKATOR|LOC)=([^&#]+)/i);
+    if (urlMatch && urlMatch[1]) {
+      try {
+        q = normalizeScanToken(decodeURIComponent(urlMatch[1]));
+      } catch (e) {
+        q = normalizeScanToken(urlMatch[1]);
+      }
+    }
+
+    // 1. Cocok persis dengan Kode_Lokator atau Kode_Barcode
+    const exact = state.locators.find(l =>
+      normalizeScanToken(l.Kode_Lokator) === q ||
+      normalizeScanToken(l.Kode_Barcode) === q
+    );
+    if (exact) return exact;
+
+    // 2. Cocok toleran (abaikan spasi/tanda hubung atau awalan LOC-)
+    const qClean = stripLocatorNoise(q);
+    if (!qClean) return null;
     return state.locators.find(l =>
-      String(l.Kode_Lokator).trim().toUpperCase() === q ||
-      String(l.Kode_Barcode).trim().toUpperCase() === q
+      stripLocatorNoise(l.Kode_Lokator) === qClean ||
+      stripLocatorNoise(l.Kode_Barcode) === qClean
     ) || null;
+  }
+
+  function findStockByScan(code) {
+    const q = normalizeScanToken(code);
+    if (!q) return [];
+    return state.stock.filter(s => {
+      const id = normalizeScanToken(s.ID_Stok);
+      const poSize = normalizeScanToken((s.PO_Buyer || '') + '-' + (s.Size || ''));
+      const po = normalizeScanToken(s.PO_Buyer);
+      return id === q || poSize === q || (po && po === q);
+    });
   }
 
   function getStockByLocator(kodeLokator) {
@@ -264,6 +309,7 @@ window.Store = (function () {
     roleLabel,
     getActiveLocators,
     findLocatorByScan,
+    findStockByScan,
     getStockByLocator,
     getPendingStoCount,
     getAutocompleteItems,
@@ -303,6 +349,8 @@ window.Fmt = {
     if (jenis === 'MASUK_PRODUKSI') return '<span class="px-2.5 py-0.5 rounded-full bg-inbound-badge-bg text-inbound-badge-text text-xs font-semibold">MASUK</span>';
     if (jenis === 'KELUAR_BUYER') return '<span class="px-2.5 py-0.5 rounded-full bg-danger-badge-bg text-danger-badge-text text-xs font-semibold">KELUAR</span>';
     if (jenis === 'PINDAH_LOKASI') return '<span class="px-2.5 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed text-xs font-semibold">PINDAH</span>';
+    if (jenis === 'KOREKSI_DATA') return '<span class="px-2.5 py-0.5 rounded-full bg-primary-fixed text-primary-container text-xs font-semibold">KOREKSI</span>';
+    if (jenis === 'BATAL_TRANSAKSI') return '<span class="px-2.5 py-0.5 rounded-full bg-slate-200 text-slate-700 text-xs font-semibold">BATAL</span>';
     return '<span class="px-2.5 py-0.5 rounded-full bg-sto-badge-bg text-sto-badge-text text-xs font-semibold">STO</span>';
   }
 };

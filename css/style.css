@@ -60,17 +60,25 @@
   border-radius: 8px;
 }
 
-/* Scanner QR Reader styling */
-#qr-reader video {
+/* Scanner QR & Barcode Reader styling */
+#qr-reader video,
+#scan-qr-reader video,
+#modal-qr-reader video {
   width: 100% !important;
-  height: 100% !important;
+  height: auto !important;
+  max-height: 320px !important;
   object-fit: cover !important;
   border-radius: 12px;
+  display: block;
 }
-#qr-reader__scan_region {
-  min-height: 220px;
+#qr-reader__scan_region,
+#scan-qr-reader__scan_region,
+#modal-qr-reader__scan_region {
+  min-height: 200px;
 }
-#qr-reader__dashboard {
+#qr-reader__dashboard,
+#scan-qr-reader__dashboard,
+#modal-qr-reader__dashboard {
   display: none !important;
 }
 
