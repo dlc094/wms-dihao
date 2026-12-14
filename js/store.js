@@ -11,6 +11,7 @@ window.Store = (function () {
     token: '',
     user: null,
     locators: [],
+    buyers: [],
     stock: [],
     logs: [],
     stoDocs: [],
@@ -50,6 +51,7 @@ window.Store = (function () {
     state.token = '';
     state.user = null;
     state.locators = [];
+    state.buyers = [];
     state.stock = [];
     state.logs = [];
     state.stoDocs = [];
@@ -67,6 +69,7 @@ window.Store = (function () {
       const payload = {
         user: state.user,
         locators: state.locators,
+        buyers: state.buyers,
         stock: state.stock,
         logs: state.logs.slice(0, 400),
         stoDocs: state.stoDocs,
@@ -83,6 +86,7 @@ window.Store = (function () {
     if (!data) return;
     if (data.user) state.user = data.user;
     if (Array.isArray(data.locators)) state.locators = data.locators;
+    if (Array.isArray(data.buyers)) state.buyers = data.buyers;
     if (Array.isArray(data.stock)) state.stock = data.stock;
     if (Array.isArray(data.logs)) state.logs = data.logs;
     if (Array.isArray(data.stoDocs)) state.stoDocs = data.stoDocs;
@@ -104,6 +108,7 @@ window.Store = (function () {
     if (Array.isArray(data.logs)) state.logs = data.logs;
     if (Array.isArray(data.stoDocs)) state.stoDocs = data.stoDocs;
     if (Array.isArray(data.locators)) state.locators = data.locators;
+    if (Array.isArray(data.buyers)) state.buyers = data.buyers;
     if (Array.isArray(data.users)) state.users = data.users;
     state.lastSyncAt = Date.now();
     saveCache();
@@ -123,13 +128,17 @@ window.Store = (function () {
   }
 
   function roleLabel(r) {
-    if (r === 'OWNER') return 'Owner';
-    if (r === 'MANAGER_GUDANG') return 'Manager Gudang';
-    return 'Admin Gudang';
+    if (r === 'OWNER') return window.I18n ? I18n.t('role_owner') : 'Owner';
+    if (r === 'MANAGER_GUDANG') return window.I18n ? I18n.t('role_manager') : 'Manager Gudang';
+    return window.I18n ? I18n.t('role_admin') : 'Admin Gudang';
   }
 
   function getActiveLocators() {
     return state.locators.filter(l => String(l.Status_Aktif).toUpperCase() === 'AKTIF');
+  }
+
+  function getActiveBuyers() {
+    return (state.buyers || []).filter(b => String(b.Status_Aktif).toUpperCase() === 'AKTIF');
   }
 
   function normalizeScanToken(s) {
@@ -244,13 +253,14 @@ window.Store = (function () {
       }
     });
 
+    const locale = (window.I18n && I18n.isZh()) ? 'zh-CN' : 'id-ID';
     // Seri harian N hari terakhir
     const daily = [];
     for (let i = days - 1; i >= 0; i--) {
       const dt = new Date();
       dt.setDate(dt.getDate() - i);
       const iso = dt.toISOString().slice(0, 10);
-      const label = dt.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' });
+      const label = dt.toLocaleDateString(locale, { day: '2-digit', month: 'short' });
       daily.push({ date: iso, label: label, inPcs: 0, outPcs: 0 });
     }
     const dayMap = {};
@@ -308,6 +318,7 @@ window.Store = (function () {
     isOwner,
     roleLabel,
     getActiveLocators,
+    getActiveBuyers,
     findLocatorByScan,
     findStockByScan,
     getStockByLocator,
@@ -330,28 +341,46 @@ window.Fmt = {
       .replace(/"/g, '&quot;');
   },
   num(n) {
-    return Number(n || 0).toLocaleString('id-ID');
+    const loc = (window.I18n && I18n.isZh()) ? 'zh-CN' : 'id-ID';
+    return Number(n || 0).toLocaleString(loc);
+  },
+  todayYmd() {
+    const d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  },
+  ymd(val) {
+    if (!val) return '';
+    const s = String(val).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    const d = new Date(s);
+    if (isNaN(d.getTime())) return s.slice(0, 10);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   },
   dateTime(iso) {
     if (!iso) return '-';
     const d = new Date(iso);
     if (isNaN(d.getTime())) return String(iso);
-    return d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) +
-      ' ' + d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+    const loc = (window.I18n && I18n.isZh()) ? 'zh-CN' : 'id-ID';
+    return d.toLocaleDateString(loc, { day: '2-digit', month: 'short', year: 'numeric' }) +
+      ' ' + d.toLocaleTimeString(loc, { hour: '2-digit', minute: '2-digit' });
   },
   dateShort(iso) {
     if (!iso) return '-';
-    const d = new Date(iso);
-    if (isNaN(d.getTime())) return String(iso);
-    return d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+    const s = String(iso).trim();
+    const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    const d = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date(s);
+    if (isNaN(d.getTime())) return s;
+    const loc = (window.I18n && I18n.isZh()) ? 'zh-CN' : 'id-ID';
+    return d.toLocaleDateString(loc, { day: '2-digit', month: 'short', year: 'numeric' });
   },
   trxBadge(jenis) {
-    if (jenis === 'MASUK_PRODUKSI') return '<span class="px-2.5 py-0.5 rounded-full bg-inbound-badge-bg text-inbound-badge-text text-xs font-semibold">MASUK</span>';
-    if (jenis === 'KELUAR_BUYER') return '<span class="px-2.5 py-0.5 rounded-full bg-danger-badge-bg text-danger-badge-text text-xs font-semibold">KELUAR</span>';
-    if (jenis === 'PINDAH_LOKASI') return '<span class="px-2.5 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed text-xs font-semibold">PINDAH</span>';
-    if (jenis === 'KOREKSI_DATA') return '<span class="px-2.5 py-0.5 rounded-full bg-primary-fixed text-primary-container text-xs font-semibold">KOREKSI</span>';
-    if (jenis === 'BATAL_TRANSAKSI') return '<span class="px-2.5 py-0.5 rounded-full bg-slate-200 text-slate-700 text-xs font-semibold">BATAL</span>';
-    return '<span class="px-2.5 py-0.5 rounded-full bg-sto-badge-bg text-sto-badge-text text-xs font-semibold">STO</span>';
+    const t = window.I18n ? (k) => I18n.t(k) : (k) => k;
+    if (jenis === 'MASUK_PRODUKSI') return `<span class="px-2.5 py-0.5 rounded-full bg-inbound-badge-bg text-inbound-badge-text text-xs font-semibold">${t('trx_masuk')}</span>`;
+    if (jenis === 'KELUAR_BUYER') return `<span class="px-2.5 py-0.5 rounded-full bg-danger-badge-bg text-danger-badge-text text-xs font-semibold">${t('trx_keluar')}</span>`;
+    if (jenis === 'PINDAH_LOKASI') return `<span class="px-2.5 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed text-xs font-semibold">${t('trx_pindah')}</span>`;
+    if (jenis === 'KOREKSI_DATA') return `<span class="px-2.5 py-0.5 rounded-full bg-primary-fixed text-primary-container text-xs font-semibold">${t('trx_koreksi')}</span>`;
+    if (jenis === 'BATAL_TRANSAKSI') return `<span class="px-2.5 py-0.5 rounded-full bg-slate-200 text-slate-700 text-xs font-semibold">${t('trx_batal')}</span>`;
+    return `<span class="px-2.5 py-0.5 rounded-full bg-sto-badge-bg text-sto-badge-text text-xs font-semibold">${t('trx_sto')}</span>`;
   }
 };
 

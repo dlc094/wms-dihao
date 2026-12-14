@@ -200,11 +200,12 @@ window.Scanner = (function () {
 
   function openQuickScanModal(onPicked) {
     const locs = Store.getActiveLocators();
+    const L = (id, zh) => (window.I18n ? I18n.l(id, zh) : id);
     Modal.open(`
       <div class="p-4 border-b border-border-crisp flex items-center justify-between">
         <div class="flex items-center gap-2">
           <span class="material-symbols-outlined text-primary-container">qr_code_scanner</span>
-          <h3 class="font-bold text-base text-on-surface">Scan Barcode / QR Lokator</h3>
+          <h3 class="font-bold text-base text-on-surface">${L('Scan Barcode / QR Lokator', '扫描库位条码 / 二维码')}</h3>
         </div>
         <button type="button" onclick="Scanner.stop(); Modal.close()" class="w-9 h-9 rounded-full hover:bg-bg-canvas flex items-center justify-center">
           <span class="material-symbols-outlined">close</span>
@@ -212,16 +213,16 @@ window.Scanner = (function () {
       </div>
       <div class="p-4 flex flex-col gap-3.5 overflow-y-auto">
         <form id="modal-scan-manual-form" class="flex gap-2">
-          <input id="modal-scan-manual" type="text" placeholder="Scan alat / ketik kode (mis: LOC-A4 atau A4)..."
+          <input id="modal-scan-manual" type="text" placeholder="${L('Scan alat / ketik kode (mis: LOC-A4 atau A4)...', '扫码枪扫描或输入代码 (如 LOC-A4 或 A4)...')}"
             class="flex-1 h-11 px-3 rounded-lg bg-bg-canvas border border-border-crisp font-mono text-xs focus:outline-none focus:ring-2 focus:ring-primary-container" />
-          <button type="submit" class="h-11 px-4 rounded-lg bg-primary-container text-white text-xs font-bold shrink-0">Pilih</button>
+          <button type="submit" class="h-11 px-4 rounded-lg bg-primary-container text-white text-xs font-bold shrink-0">${L('Pilih', '选择')}</button>
         </form>
         <div class="bg-sidebar-dark rounded-xl overflow-hidden relative min-h-[200px] flex items-center justify-center">
           <div id="modal-qr-reader" class="w-full"></div>
           <div id="modal-qr-err" class="hidden p-4 text-center text-xs text-slate-300"></div>
         </div>
         <div>
-          <p class="text-xs font-semibold uppercase tracking-wider text-text-secondary mb-2">Atau Pilih Lokator Manual:</p>
+          <p class="text-xs font-semibold uppercase tracking-wider text-text-secondary mb-2">${L('Atau Pilih Lokator Manual:', '或手动选择库位：')}</p>
           <div class="flex flex-wrap gap-1.5 max-h-44 overflow-y-auto">
             ${locs.map(l => `
               <button type="button" data-pick-loc="${Fmt.esc(l.Kode_Lokator)}"

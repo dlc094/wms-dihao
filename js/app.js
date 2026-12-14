@@ -29,11 +29,11 @@ window.App = (function () {
 
     // RBAC Guard di UI
     if (route === 'manajemen-user' && !Store.isOwner()) {
-      Toast.show('Halaman ini khusus untuk Owner.', 'warning');
+      Toast.show(I18n.l('Halaman ini khusus untuk Owner.', '此页面仅限老板访问。'), 'warning');
       route = 'beranda';
     }
-    if ((route === 'approval-sto' || route === 'master-lokator' || route === 'dashboard' || route === 'perbaikan-data') && !Store.isManagerOrOwner()) {
-      Toast.show('Halaman ini khusus untuk Manager Gudang atau Owner.', 'warning');
+    if ((route === 'approval-sto' || route === 'master-lokator' || route === 'master-buyer' || route === 'dashboard' || route === 'perbaikan-data') && !Store.isManagerOrOwner()) {
+      Toast.show(I18n.l('Halaman ini khusus untuk Manager Gudang atau Owner.', '此页面仅限仓库经理或老板访问。'), 'warning');
       route = 'beranda';
     }
 
@@ -49,9 +49,11 @@ window.App = (function () {
       case 'dashboard': ViewsDesktop.renderDashboard(_currentParams); break;
       case 'approval-sto': ViewsDesktop.renderApprovalSto(_currentParams); break;
       case 'perbaikan-data': ViewsDesktop.renderPerbaikanData(_currentParams); break;
-      case 'laporan': ViewsDesktop.renderLaporan('stok'); break;
-      case 'riwayat': ViewsDesktop.renderLaporan('riwayat'); break;
+      case 'laporan': ViewsDesktop.renderLaporan('stok', Boolean(_currentParams && _currentParams._preserveTab)); break;
+      case 'riwayat': ViewsDesktop.renderLaporan('riwayat', Boolean(_currentParams && _currentParams._preserveTab)); break;
+      case 'laporan-keluar': ViewsDesktop.renderLaporanKeluar(_currentParams); break;
       case 'master-lokator': ViewsDesktop.renderMasterLokator(); break;
+      case 'master-buyer': ViewsDesktop.renderMasterBuyer(); break;
       case 'manajemen-user': ViewsDesktop.renderManajemenUser(_currentParams); break;
       default: ViewsMobile.renderBeranda(); break;
     }
@@ -66,38 +68,73 @@ window.App = (function () {
     }
   }
 
+  function dataFingerprint() {
+    const s = Store.state;
+    const topLog = s.logs && s.logs[0] ? (s.logs[0].ID_Transaksi + ':' + s.logs[0].Timestamp) : '';
+    const topSto = s.stoDocs && s.stoDocs[0] ? (s.stoDocs[0].ID_STO + ':' + s.stoDocs[0].Status) : '';
+    const totQty = (s.stock || []).reduce((a, b) => a + Number(b.Qty_Pcs || 0), 0);
+    return [
+      (s.stock || []).length,
+      totQty,
+      (s.logs || []).length,
+      topLog,
+      (s.stoDocs || []).length,
+      topSto,
+      (s.locators || []).length,
+      (s.buyers || []).length,
+      (s.users || []).length
+    ].join('|');
+  }
+
   async function syncBoot(showToast) {
     if (!Store.getToken() || Store.state.syncing) return;
     Store.state.syncing = true;
+    const beforeSig = dataFingerprint();
     try {
       const res = await Api.call('boot', {});
       if (res && res.success && res.data) {
         Store.applyBoot(res.data, true);
         if (res.data.struk) StrukPrinter.pasang(res.data.struk);
-        if (showToast) Toast.show('Data tersinkronisasi (' + (res.ms || 0) + ' ms)', 'success');
-        // Re-render view aktif hanya jika bukan sedang mengisi form input atau membuka modal
+        if (showToast) Toast.show(I18n.l('Data tersinkronisasi', '数据已同步') + ' (' + (res.ms || 0) + ' ms)', 'success');
+        const changed = beforeSig !== dataFingerprint();
+        // Re-render view aktif secara aman tanpa mereset filter/tab/modal yang sedang dipakai user
         const modalRoot = document.getElementById('modal-root');
         const modalOpen = modalRoot && !modalRoot.classList.contains('hidden');
-        if (_currentRoute === 'scan') {
-          ViewsMobile.refreshScanResult();
-        } else if (!modalOpen && ['beranda', 'dashboard', 'approval-sto', 'perbaikan-data', 'laporan', 'riwayat', 'master-lokator', 'manajemen-user'].includes(_currentRoute)) {
-          go(_currentRoute, _currentParams);
+        const activeTag = (document.activeElement && document.activeElement.tagName) || '';
+        const userTyping = ['INPUT', 'TEXTAREA', 'SELECT'].includes(activeTag);
+        if (changed || showToast) {
+          if (_currentRoute === 'scan') {
+            ViewsMobile.refreshScanResult();
+          } else if (['laporan', 'riwayat', 'laporan-keluar', 'perbaikan-data'].includes(_currentRoute)) {
+            if (!modalOpen && ViewsDesktop.refreshActiveView) ViewsDesktop.refreshActiveView();
+          } else if (!modalOpen && !userTyping && ['beranda', 'dashboard', 'approval-sto', 'master-lokator', 'master-buyer', 'manajemen-user'].includes(_currentRoute)) {
+            go(_currentRoute, _currentParams);
+          }
         }
       } else if (res && !res.success && showToast) {
-        Toast.show(res.message || 'Gagal menyinkronkan data.', 'error');
+        Toast.show(res.message || I18n.l('Gagal menyinkronkan data.', '数据同步失败。'), 'error');
       }
     } catch (e) {
-      if (showToast) Toast.show('Koneksi ke server GAS terputus.', 'error');
+      if (showToast) Toast.show(I18n.l('Koneksi ke server GAS terputus.', '与 GAS 服务器的连接已断开。'), 'error');
     } finally {
       Store.state.syncing = false;
     }
+  }
+
+  function onLanguageChanged() {
+    if (_currentRoute === 'login' || !Store.getToken() || !Store.state.user) {
+      ViewsMobile.renderLogin();
+      return;
+    }
+    const preserveParams = Object.assign({}, _currentParams || {}, { _preserveTab: true });
+    go(_currentRoute, preserveParams);
   }
 
   async function logout() {
     await Scanner.stop();
     try { await Api.call('auth.logout', {}); } catch (e) {}
     Store.clearSession();
-    Toast.show('Anda telah keluar dari sistem.', 'info');
+    Toast.show(I18n.l('Anda telah keluar dari sistem.', '您已退出系统。'), 'info');
     go('login');
   }
 
@@ -127,20 +164,20 @@ window.App = (function () {
       const d = res.data;
       Modal.open(`
         <div class="p-4 border-b border-border-crisp flex items-center justify-between">
-          <div class="flex items-center gap-2"><span class="material-symbols-outlined text-inbound-green">verified</span><h3 class="font-bold">Verifikasi Dokumen Resmi</h3></div>
+          <div class="flex items-center gap-2"><span class="material-symbols-outlined text-inbound-green">verified</span><h3 class="font-bold">${I18n.l('Verifikasi Dokumen Resmi', '官方文件验证')}</h3></div>
           <button type="button" onclick="Modal.close()" class="w-8 h-8 rounded-full hover:bg-bg-canvas flex items-center justify-center"><span class="material-symbols-outlined">close</span></button>
         </div>
         <div class="p-4 text-xs flex flex-col gap-2">
           <div class="p-3 rounded-lg bg-inbound-badge-bg text-inbound-badge-text font-bold">${Fmt.esc(res.message)}</div>
-          <div><b>Nomor:</b> ${Fmt.esc(d.nomor)}</div>
-          <div><b>Status:</b> ${Fmt.esc(d.status)}</div>
-          <div><b>Penerbit:</b> ${Fmt.esc(d.oleh)}</div>
-          <div><b>Terbit:</b> ${Fmt.dateTime(d.terbit)}</div>
+          <div><b>${I18n.l('Nomor', '编号')}:</b> ${Fmt.esc(d.nomor)}</div>
+          <div><b>${I18n.l('Status', '状态')}:</b> ${Fmt.esc(d.status)}</div>
+          <div><b>${I18n.l('Penerbit', '签发人')}:</b> ${Fmt.esc(d.oleh)}</div>
+          <div><b>${I18n.l('Terbit', '签发时间')}:</b> ${Fmt.dateTime(d.terbit)}</div>
           <div><b>Hash SHA-256:</b> <span class="font-mono break-all">${Fmt.esc(d.hashPdf)}</span></div>
         </div>
       `);
     } else {
-      Toast.show(res.message || 'Kode verifikasi tidak valid.', 'error');
+      Toast.show(res.message || I18n.l('Kode verifikasi tidak valid.', '验证码无效。'), 'error');
     }
   }
 
@@ -167,6 +204,7 @@ window.App = (function () {
   return {
     go,
     syncBoot,
+    onLanguageChanged,
     logout
   };
 })();

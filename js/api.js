@@ -52,7 +52,7 @@ window.Api = (function () {
   }
 
   async function call(action, data) {
-    const isRead = /^(boot|lokator\.list|stok\.list|log\.list|sto\.list|user\.list|audit\.list|de\.list|struk\.|printer\.get|rahasia\.)/i.test(action);
+    const isRead = /^(boot|lokator\.list|buyer\.list|stok\.list|log\.list|sto\.list|user\.list|audit\.list|de\.list|struk\.|printer\.get|rahasia\.)/i.test(action);
     if (!isRead) {
       _writeEpoch++;
       return postRaw(action, data);
