@@ -63,9 +63,12 @@ window.I18n = (function () {
     nav_laporan: { id: 'Stok & Laporan Gudang', zh: '库存与仓库报表' },
     nav_laporan_short: { id: 'Laporan Stok & Log', zh: '库存与日志报表' },
     nav_laporan_keluar: { id: 'Laporan Barang Keluar', zh: '出库报表' },
+    nav_kartu_stok: { id: 'Kartu Stok Lokator', zh: '库位库存卡' },
     nav_master_lokator: { id: 'Master Lokator & Label', zh: '库位主数据与标签' },
     nav_master_buyer: { id: 'Master Buyer', zh: '买家主数据' },
     nav_manajemen_user: { id: 'Akun, Audit & Sistem', zh: '账号、审计与系统' },
+    kartu_stok_btn: { id: 'Kartu Stok', zh: '库存卡' },
+    unduh_kartu_stok: { id: 'Unduh Kartu Stok', zh: '下载库存卡' },
 
     // Transaction Badges
     trx_masuk: { id: 'MASUK', zh: '入库' },

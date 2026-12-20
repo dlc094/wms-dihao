@@ -52,6 +52,7 @@ window.App = (function () {
       case 'laporan': ViewsDesktop.renderLaporan('stok', Boolean(_currentParams && _currentParams._preserveTab)); break;
       case 'riwayat': ViewsDesktop.renderLaporan('riwayat', Boolean(_currentParams && _currentParams._preserveTab)); break;
       case 'laporan-keluar': ViewsDesktop.renderLaporanKeluar(_currentParams); break;
+      case 'kartu-stok': ViewsDesktop.renderKartuStok(_currentParams); break;
       case 'master-lokator': ViewsDesktop.renderMasterLokator(); break;
       case 'master-buyer': ViewsDesktop.renderMasterBuyer(); break;
       case 'manajemen-user': ViewsDesktop.renderManajemenUser(_currentParams); break;
@@ -105,7 +106,7 @@ window.App = (function () {
         if (changed || showToast) {
           if (_currentRoute === 'scan') {
             ViewsMobile.refreshScanResult();
-          } else if (['laporan', 'riwayat', 'laporan-keluar', 'perbaikan-data'].includes(_currentRoute)) {
+          } else if (['laporan', 'riwayat', 'laporan-keluar', 'kartu-stok', 'perbaikan-data'].includes(_currentRoute)) {
             if (!modalOpen && ViewsDesktop.refreshActiveView) ViewsDesktop.refreshActiveView();
           } else if (!modalOpen && !userTyping && ['beranda', 'dashboard', 'approval-sto', 'master-lokator', 'master-buyer', 'manajemen-user'].includes(_currentRoute)) {
             go(_currentRoute, _currentParams);

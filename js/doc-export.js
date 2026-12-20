@@ -168,6 +168,385 @@ window.DocExport = (function () {
     }
   }
 
+  // Cache sementara riwayat lengkap untuk Kartu Stok agar tidak berulang memanggil server
+  let _fullLogsMemo = null;
+  let _fullLogsAt = 0;
+
+  async function ensureFullLogsForKartuStok(force) {
+    const bootLogs = (window.Store && Store.state && Store.state.logs) || [];
+    // Jika total log di boot < 550, artinya seluruh riwayat memang sudah ada di cache lokal
+    if (!force && bootLogs.length < 550) {
+      return bootLogs;
+    }
+    const freshAge = Date.now() - _fullLogsAt;
+    if (!force && _fullLogsMemo && freshAge < 120000) {
+      return _fullLogsMemo;
+    }
+    try {
+      const res = await Api.call('log.list', { limit: 10000 });
+      if (res && res.success && Array.isArray(res.data)) {
+        _fullLogsMemo = res.data;
+        _fullLogsAt = Date.now();
+        return _fullLogsMemo;
+      }
+    } catch (e) {}
+    return _fullLogsMemo || bootLogs;
+  }
+
+  function safeFileToken(s) {
+    return String(s || 'LOKATOR').replace(/[^A-Za-z0-9_-]+/g, '_');
+  }
+
+  function appendKartuStokPagesToPdf(doc, kartu, isFirstPage, opts) {
+    opts = opts || {};
+    if (!isFirstPage) doc.addPage('a4', 'landscape');
+    const L = (id, zh) => (window.I18n && I18n.isZh() ? zh : id);
+    const loc = kartu.locator || {};
+    const kode = String(loc.Kode_Lokator || '-');
+    const pageW = doc.internal.pageSize.getWidth();
+    const periodeLabel = (opts.from || opts.to)
+      ? `${opts.from || '...'} s/d ${opts.to || '...'}`
+      : L('Semua Periode', '全部期间');
+
+    // Header Banner
+    doc.setFillColor(29, 78, 216);
+    doc.rect(14, 12, pageW - 28, 16, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(13);
+    doc.setFont('helvetica', 'bold');
+    doc.text(`KARTU STOK LOKATOR — ${kode}`, 18, 20);
+    doc.setFontSize(8.5);
+    doc.setFont('helvetica', 'normal');
+    doc.text(`WMS GUDANG • ${L('Dicetak', '打印时间')}: ${new Date().toLocaleString('id-ID')}`, 18, 25);
+    doc.text(`Barcode: ${loc.Kode_Barcode || ('LOC-' + kode)}`, pageW - 18, 20, { align: 'right' });
+    doc.text(`Status: ${loc.Status_Aktif || 'AKTIF'}`, pageW - 18, 25, { align: 'right' });
+
+    // Info Lokator & Ringkasan Saldo
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(226, 232, 240);
+    doc.rect(14, 31, pageW - 28, 16, 'FD');
+    doc.setTextColor(19, 27, 46);
+    doc.setFontSize(8.5);
+    doc.setFont('helvetica', 'bold');
+    doc.text(`${L('Zona / Area', '区域')}: ${loc.Zona_Area || '-'}`, 18, 37);
+    doc.text(`${L('Periode', '期间')}: ${periodeLabel}`, 18, 43);
+
+    doc.text(`${L('Stok Saat Ini', '当前库存')}: ${Fmt.num(kartu.totalStockPcs)} pcs (${Fmt.num(kartu.totalStockKtn)} ${L('ktn', '箱')})`, pageW * 0.42, 37);
+    doc.text(`SKU / PO: ${kartu.skuCount} item / ${kartu.poCount} PO`, pageW * 0.42, 43);
+
+    doc.text(`${L('Total Masuk', '总入库')}: +${Fmt.num(kartu.totalMasukPcs)} pcs`, pageW - 18, 37, { align: 'right' });
+    doc.text(`${L('Total Keluar', '总出库')}: -${Fmt.num(kartu.totalKeluarPcs)} pcs`, pageW - 18, 43, { align: 'right' });
+
+    let y = 53;
+
+    // Bagian 1: Saldo Stok Saat Ini di Lokator
+    doc.setFontSize(9.5);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(19, 27, 46);
+    doc.text(`1. ${L('Saldo Stok Saat Ini di Lokator', '库位当前库存明细')} ${kode}`, 14, y);
+    y += 2.5;
+
+    const stockRows = kartu.currentStock.length
+      ? kartu.currentStock.map((s, idx) => [
+          idx + 1,
+          Fmt.dateShort(Fmt.ymd(s.Tanggal_Masuk) || Fmt.ymd(s.Last_Updated)),
+          s.Nama_Barang || '-',
+          s.Brand || '-',
+          s.PO_Buyer || '-',
+          s.PO_Internal || '-',
+          `${s.Warna || '-'} / ${s.Size || '-'}`,
+          Fmt.num(s.Qty_Pcs),
+          Fmt.num(s.Kemasan_Karton),
+          s.Satuan || 'Pcs',
+          s.Keterangan || '-'
+        ])
+      : [['-', '-', L('Lokator kosong (tidak ada stok aktif)', '库位为空（暂无当前库存）'), '-', '-', '-', '-', '0', '0', '-', '-']];
+
+    if (kartu.currentStock.length) {
+      stockRows.push([
+        '', '', L('TOTAL STOK SAAT INI', '当前库存总计'), '', '', '', '',
+        Fmt.num(kartu.totalStockPcs), Fmt.num(kartu.totalStockKtn), 'Pcs', `${kartu.skuCount} SKU`
+      ]);
+    }
+
+    doc.autoTable({
+      head: [[
+        'No', L('Tgl Masuk', '入库日期'), L('Nama Barang', '货品名称'), 'Brand',
+        'PO Buyer', 'PO Internal', `${L('Warna', '颜色')}/${L('Size', '尺码')}`,
+        'Qty (Pcs)', L('Karton', '箱数'), L('Satuan', '单位'), L('Keterangan', '备注')
+      ]],
+      body: stockRows,
+      startY: y,
+      margin: { left: 14, right: 14 },
+      styles: { fontSize: 7, cellPadding: 1.8 },
+      headStyles: { fillColor: [15, 23, 42], textColor: 255, fontStyle: 'bold' },
+      alternateRowStyles: { fillColor: [248, 250, 252] },
+      columnStyles: {
+        0: { halign: 'center', cellWidth: 8 },
+        7: { halign: 'right', fontStyle: 'bold' },
+        8: { halign: 'right' }
+      }
+    });
+
+    y = (doc.lastAutoTable ? doc.lastAutoTable.finalY : y + 20) + 7;
+
+    // Bagian 2: Kartu Mutasi / Pergerakan Stok
+    if (y > doc.internal.pageSize.getHeight() - 35) {
+      doc.addPage('a4', 'landscape');
+      y = 16;
+    }
+    doc.setFontSize(9.5);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(19, 27, 46);
+    doc.text(
+      `2. ${L('Riwayat Mutasi Kartu Stok', '库位出入库流水卡')} ${kode} (${L('Saldo Awal', '期初余额')}: ${Fmt.num(kartu.saldoAwalPcs)} pcs • ${L('Saldo Akhir', '期末余额')}: ${Fmt.num(kartu.saldoAkhirPcs)} pcs)`,
+      14, y
+    );
+    y += 2.5;
+
+    const mutRows = kartu.mutations.length
+      ? kartu.mutations.map((m, idx) => {
+          const l = m.raw;
+          return [
+            idx + 1,
+            Fmt.dateTime(l.Timestamp),
+            l.ID_Transaksi || '-',
+            m.arah,
+            `${l.Nama_Barang || '-'} (${l.Brand || '-'})`,
+            `${l.PO_Buyer || '-'} / ${l.Warna || '-'}/${l.Size || '-'}`,
+            m.pihak,
+            m.masukPcs ? `+${Fmt.num(m.masukPcs)}` : '-',
+            m.keluarPcs ? `-${Fmt.num(m.keluarPcs)}` : '-',
+            Fmt.num(m.saldoPcs),
+            l.Petugas_Nama || '-',
+            l.Keterangan || '-'
+          ];
+        })
+      : [['-', '-', '-', '-', L('Belum ada mutasi transaksi pada periode ini', '该期间暂无库存变动记录'), '-', '-', '0', '0', Fmt.num(kartu.saldoAkhirPcs), '-', '-']];
+
+    if (kartu.mutations.length) {
+      mutRows.push([
+        '', '', '', L('TOTAL', '合计'), '', '', '',
+        `+${Fmt.num(kartu.totalMasukPcs)}`,
+        `-${Fmt.num(kartu.totalKeluarPcs)}`,
+        Fmt.num(kartu.saldoAkhirPcs),
+        '', `${kartu.mutations.length} ${L('mutasi', '笔变动')}`
+      ]);
+    }
+
+    doc.autoTable({
+      head: [[
+        'No', L('Tgl / Waktu', '日期 / 时间'), 'ID Trx', L('Jenis', '类型'),
+        L('Barang / Brand', '货品 / 品牌'), 'PO / Warna / Size', L('Asal / Tujuan', '来源 / 去向'),
+        L('Masuk', '入库'), L('Keluar', '出库'), L('Saldo', '结余'), L('Petugas', '操作员'), L('Keterangan', '备注')
+      ]],
+      body: mutRows,
+      startY: y,
+      margin: { left: 14, right: 14 },
+      styles: { fontSize: 6.8, cellPadding: 1.7 },
+      headStyles: { fillColor: [29, 78, 216], textColor: 255, fontStyle: 'bold' },
+      alternateRowStyles: { fillColor: [248, 250, 252] },
+      columnStyles: {
+        0: { halign: 'center', cellWidth: 8 },
+        7: { halign: 'right', textColor: [22, 163, 74], fontStyle: 'bold' },
+        8: { halign: 'right', textColor: [220, 38, 38], fontStyle: 'bold' },
+        9: { halign: 'right', fontStyle: 'bold' }
+      }
+    });
+  }
+
+  async function exportKartuStokPdf(kodeLokator, opts) {
+    opts = opts || {};
+    if (!window.jspdf || !window.jspdf.jsPDF) {
+      Toast.show('Pustaka PDF sedang dimuat, coba sesaat lagi.', 'warning');
+      return;
+    }
+    const logs = opts.logsSource || await ensureFullLogsForKartuStok(false);
+    const kartu = Store.buildKartuStok(kodeLokator, Object.assign({}, opts, { logsSource: logs }));
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+    appendKartuStokPagesToPdf(doc, kartu, true, opts);
+    const fileName = `Kartu_Stok_Lokator_${safeFileToken(kartu.locator.Kode_Lokator)}_${Fmt.todayYmd()}.pdf`;
+    doc.save(fileName);
+    Toast.show(`Kartu Stok PDF lokator ${kartu.locator.Kode_Lokator} berhasil diunduh.`, 'success');
+  }
+
+  function buildKartuStokSheetRows(kartu, opts) {
+    const loc = kartu.locator || {};
+    const periode = (opts && (opts.from || opts.to)) ? `${opts.from || '...'} s/d ${opts.to || '...'}` : 'Semua Periode';
+    const summaryRows = [{
+      Kode_Lokator: loc.Kode_Lokator || '-',
+      Zona_Area: loc.Zona_Area || '-',
+      Kode_Barcode: loc.Kode_Barcode || '-',
+      Status: loc.Status_Aktif || 'AKTIF',
+      Periode: periode,
+      Stok_Saat_Ini_Pcs: kartu.totalStockPcs,
+      Stok_Saat_Ini_Karton: kartu.totalStockKtn,
+      Jumlah_SKU_Aktif: kartu.skuCount,
+      Jumlah_PO_Aktif: kartu.poCount,
+      Saldo_Awal_Periode_Pcs: kartu.saldoAwalPcs,
+      Total_Masuk_Pcs: kartu.totalMasukPcs,
+      Total_Keluar_Pcs: kartu.totalKeluarPcs,
+      Saldo_Akhir_Periode_Pcs: kartu.saldoAkhirPcs,
+      Jumlah_Mutasi: kartu.mutations.length,
+      Dicetak_Pada: new Date().toLocaleString('id-ID')
+    }];
+
+    const stockRows = kartu.currentStock.map((s, idx) => ({
+      No: idx + 1,
+      Lokator: loc.Kode_Lokator,
+      Tanggal_Masuk: Fmt.ymd(s.Tanggal_Masuk) || Fmt.ymd(s.Last_Updated),
+      ID_Stok: s.ID_Stok,
+      Nama_Barang: s.Nama_Barang,
+      Brand: s.Brand,
+      PO_Buyer: s.PO_Buyer,
+      PO_Internal: s.PO_Internal,
+      Warna: s.Warna,
+      Size: s.Size,
+      Qty_Pcs: Number(s.Qty_Pcs || 0),
+      Kemasan_Karton: Number(s.Kemasan_Karton || 0),
+      Satuan: s.Satuan || 'Pcs',
+      Keterangan: s.Keterangan || '-'
+    }));
+
+    const mutationRows = kartu.mutations.map((m, idx) => {
+      const l = m.raw;
+      return {
+        No: idx + 1,
+        Lokator: loc.Kode_Lokator,
+        Waktu_Input: Fmt.dateTime(l.Timestamp),
+        Tanggal_Dokumen: m.tglDoc,
+        ID_Transaksi: l.ID_Transaksi,
+        Jenis: m.arah,
+        Nama_Barang: l.Nama_Barang,
+        Brand: l.Brand,
+        PO_Buyer: l.PO_Buyer,
+        PO_Internal: l.PO_Internal,
+        Warna: l.Warna,
+        Size: l.Size,
+        Asal_Tujuan: m.pihak,
+        Masuk_Pcs: m.masukPcs,
+        Keluar_Pcs: m.keluarPcs,
+        Saldo_Pcs: m.saldoPcs,
+        Masuk_Karton: m.masukKtn,
+        Keluar_Karton: m.keluarKtn,
+        Saldo_Karton: m.saldoKtn,
+        Petugas: l.Petugas_Nama || '-',
+        Keterangan: l.Keterangan || '-'
+      };
+    });
+
+    return { summaryRows, stockRows, mutationRows };
+  }
+
+  async function exportKartuStokExcel(kodeLokator, opts) {
+    opts = opts || {};
+    const logs = opts.logsSource || await ensureFullLogsForKartuStok(false);
+    const kartu = Store.buildKartuStok(kodeLokator, Object.assign({}, opts, { logsSource: logs }));
+    const kode = kartu.locator.Kode_Lokator || kodeLokator;
+    const { summaryRows, stockRows, mutationRows } = buildKartuStokSheetRows(kartu, opts);
+    const fileName = `Kartu_Stok_Lokator_${safeFileToken(kode)}_${Fmt.todayYmd()}.xlsx`;
+
+    if (typeof XLSX !== 'undefined') {
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summaryRows), 'Ringkasan');
+      XLSX.utils.book_append_sheet(
+        wb,
+        XLSX.utils.json_to_sheet(stockRows.length ? stockRows : [{ Info: 'Lokator kosong (0 pcs)' }]),
+        'Stok_Saat_Ini'
+      );
+      XLSX.utils.book_append_sheet(
+        wb,
+        XLSX.utils.json_to_sheet(mutationRows.length ? mutationRows : [{ Info: 'Belum ada mutasi pada periode ini' }]),
+        'Mutasi_Kartu_Stok'
+      );
+      XLSX.writeFile(wb, fileName);
+      Toast.show(`Kartu Stok Excel (.xlsx) lokator ${kode} berhasil diunduh.`, 'success');
+      return;
+    }
+
+    // Fallback CSV jika XLSX belum termuat
+    const fallbackRows = mutationRows.length ? mutationRows : (stockRows.length ? stockRows : summaryRows);
+    exportExcel(fallbackRows, 'Kartu_Stok', fileName);
+  }
+
+  async function exportAllKartuStokPdf(locatorCodes, opts) {
+    opts = opts || {};
+    if (!window.jspdf || !window.jspdf.jsPDF) {
+      Toast.show('Pustaka PDF sedang dimuat, coba sesaat lagi.', 'warning');
+      return;
+    }
+    const logs = opts.logsSource || await ensureFullLogsForKartuStok(false);
+    const allList = Store.buildAllKartuStok(Object.assign({}, opts, { logsSource: logs }));
+    const codeSet = Array.isArray(locatorCodes) && locatorCodes.length
+      ? new Set(locatorCodes.map(c => String(c || '').trim().toUpperCase()))
+      : null;
+    const targets = codeSet
+      ? allList.filter(k => codeSet.has(String(k.locator.Kode_Lokator || '').trim().toUpperCase()))
+      : allList;
+
+    if (!targets.length) {
+      Toast.show('Tidak ada lokator yang sesuai untuk diunduh.', 'warning');
+      return;
+    }
+
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+    targets.forEach((kartu, idx) => {
+      appendKartuStokPagesToPdf(doc, kartu, idx === 0, opts);
+    });
+    doc.save(`Kartu_Stok_Semua_Lokator_${Fmt.todayYmd()}.pdf`);
+    Toast.show(`PDF Kartu Stok untuk ${targets.length} lokator berhasil diunduh.`, 'success');
+  }
+
+  async function exportAllKartuStokExcel(locatorCodes, opts) {
+    opts = opts || {};
+    const logs = opts.logsSource || await ensureFullLogsForKartuStok(false);
+    const allList = Store.buildAllKartuStok(Object.assign({}, opts, { logsSource: logs }));
+    const codeSet = Array.isArray(locatorCodes) && locatorCodes.length
+      ? new Set(locatorCodes.map(c => String(c || '').trim().toUpperCase()))
+      : null;
+    const targets = codeSet
+      ? allList.filter(k => codeSet.has(String(k.locator.Kode_Lokator || '').trim().toUpperCase()))
+      : allList;
+
+    if (!targets.length) {
+      Toast.show('Tidak ada lokator yang sesuai untuk diunduh.', 'warning');
+      return;
+    }
+
+    const rekapAll = [];
+    const stokAll = [];
+    const mutasiAll = [];
+    targets.forEach(k => {
+      const s = buildKartuStokSheetRows(k, opts);
+      rekapAll.push(...s.summaryRows);
+      stokAll.push(...s.stockRows);
+      mutasiAll.push(...s.mutationRows);
+    });
+
+    const fileName = `Kartu_Stok_Semua_Lokator_${Fmt.todayYmd()}.xlsx`;
+    if (typeof XLSX !== 'undefined') {
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rekapAll), 'Rekap_Per_Lokator');
+      XLSX.utils.book_append_sheet(
+        wb,
+        XLSX.utils.json_to_sheet(stokAll.length ? stokAll : [{ Info: 'Tidak ada stok aktif' }]),
+        'Stok_Semua_Lokator'
+      );
+      XLSX.utils.book_append_sheet(
+        wb,
+        XLSX.utils.json_to_sheet(mutasiAll.length ? mutasiAll : [{ Info: 'Belum ada mutasi' }]),
+        'Mutasi_Semua_Lokator'
+      );
+      XLSX.writeFile(wb, fileName);
+      Toast.show(`Excel Kartu Stok (${targets.length} lokator) berhasil diunduh.`, 'success');
+      return;
+    }
+
+    exportExcel(rekapAll, 'Rekap_Lokator', fileName);
+  }
+
   async function terbitkanDokumenBarcodeResmi(codes) {
     Toast.show('Membuat dokumen PDF Barcode Lokator di Google Drive...', 'info');
     try {
@@ -192,6 +571,11 @@ window.DocExport = (function () {
     exportPdfTable,
     generateQrSvgString,
     printA4BarcodeLabels,
+    ensureFullLogsForKartuStok,
+    exportKartuStokPdf,
+    exportKartuStokExcel,
+    exportAllKartuStokPdf,
+    exportAllKartuStokExcel,
     terbitkanDokumenStoResmi,
     terbitkanDokumenBarcodeResmi
   };

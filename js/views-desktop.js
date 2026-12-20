@@ -16,6 +16,7 @@ window.ViewsDesktop = (function () {
   const _laporanFilters = { q: '', lokator: '', brand: '', poBuyer: '', poInternal: '', warna: '', size: '', jenis: '', from: '', to: '' };
   const _keluarState = { page: 1 };
   const _keluarFilters = { q: '', buyer: '', lokator: '', brand: '', poBuyer: '', poInternal: '', from: '', to: '' };
+  const _kartuState = { lokator: '', locSearch: '', onlyActiveLocs: false, q: '', from: '', to: '', newestFirst: false, fullLogs: null };
   const _perbaikanState = { tab: 'stok', search: '', filterLok: '' };
 
   function wrapDesktopShell(activeRoute, pageTitle, contentHtml) {
@@ -69,6 +70,7 @@ window.ViewsDesktop = (function () {
             ${navBtn('perbaikan-data', 'edit_square', T('nav_perbaikan'))}
             ${navBtn('laporan', 'assignment', T('nav_laporan_short'))}
             ${navBtn('laporan-keluar', 'local_shipping', T('nav_laporan_keluar'))}
+            ${navBtn('kartu-stok', 'article', T('nav_kartu_stok'))}
             ${isMgr ? `<div class="pt-2 pb-1 px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400">${L('Master Data', '主数据管理')}</div>` : ''}
             ${isMgr ? navBtn('master-lokator', 'qr_code_2', T('nav_master_lokator')) : ''}
             ${isMgr ? navBtn('master-buyer', 'storefront', T('nav_master_buyer')) : ''}
@@ -583,7 +585,11 @@ window.ViewsDesktop = (function () {
             <button type="button" id="rep-tab-stok" class="px-4 py-2 rounded-lg text-sm font-bold transition-all">${L('Stok Saat Ini', '当前库存')}</button>
             <button type="button" id="rep-tab-log" class="px-4 py-2 rounded-lg text-sm font-bold transition-all">${L('Riwayat Transaksi', '交易记录')}</button>
           </div>
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="rep-btn-kartu-stok" class="px-3.5 py-2 rounded-lg bg-white border border-primary-container/40 text-primary-container hover:bg-primary-fixed/40 text-xs font-bold flex items-center gap-1.5 shadow-sm">
+              <span class="material-symbols-outlined text-[18px]">article</span>
+              <span id="rep-ks-label">${T('nav_kartu_stok')}</span>
+            </button>
             <button type="button" id="rep-btn-excel" class="px-3.5 py-2 rounded-lg bg-white border border-inbound-green/40 text-inbound-green hover:bg-inbound-badge-bg text-xs font-bold flex items-center gap-1.5 shadow-sm">
               <span class="material-symbols-outlined text-[18px]">table_view</span>
               ${T('export_excel')}
@@ -704,8 +710,14 @@ window.ViewsDesktop = (function () {
       const btnLog = document.getElementById('rep-tab-log');
       const dateRow = document.getElementById('rep-date-row');
       const jenisEl = document.getElementById('f-jenis');
+      const ksLabel = document.getElementById('rep-ks-label');
       const wrap = document.getElementById('rep-table-wrap');
       if (!btnStok || !btnLog || !wrap) return;
+      if (ksLabel) {
+        ksLabel.textContent = filters.lokator
+          ? `${T('kartu_stok_btn')} (${filters.lokator})`
+          : T('nav_kartu_stok');
+      }
 
       if (fromSync) syncDropdownOptions();
 
@@ -937,6 +949,10 @@ window.ViewsDesktop = (function () {
       renderTable();
     });
 
+    document.getElementById('rep-btn-kartu-stok').addEventListener('click', () => {
+      App.go('kartu-stok', { lokator: filters.lokator || '' });
+    });
+
     document.getElementById('rep-btn-excel').addEventListener('click', () => {
       const data = getFiltered();
       if (activeTab === 'stok') {
@@ -1029,6 +1045,10 @@ window.ViewsDesktop = (function () {
             </div>
           </div>
           <div class="flex flex-wrap gap-2">
+            <button type="button" data-go="kartu-stok" class="px-3.5 py-2 rounded-lg bg-white border border-primary-container/40 text-primary-container text-xs font-bold hover:bg-primary-fixed/40 flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-[18px]">article</span>
+              ${T('nav_kartu_stok')}
+            </button>
             <button type="button" id="btn-doc-bc-pdf" class="px-3.5 py-2 rounded-lg bg-white border border-border-crisp text-on-surface text-xs font-bold hover:bg-surface-container-low flex items-center gap-1.5">
               <span class="material-symbols-outlined text-[18px] text-danger-red">picture_as_pdf</span>
               ${L('PDF Dokumen (DocEngine)', 'PDF 文档 (DocEngine)')}
@@ -1083,6 +1103,20 @@ window.ViewsDesktop = (function () {
                 ${L('Cetak Kartu Ini', '打印此标签')}
               </button>
             </div>
+
+            <div class="pt-3 border-t border-border-crisp flex flex-col gap-2">
+              <span class="text-[11px] font-bold uppercase tracking-wider text-text-secondary">${L('Unduh Kartu Stok Lokator Terpilih', '下载所选库位库存卡')}</span>
+              <div class="grid grid-cols-2 gap-2">
+                <button type="button" id="btn-prev-ks-pdf" class="h-10 rounded-lg border border-danger-red/40 bg-white hover:bg-danger-badge-bg text-danger-red text-xs font-bold flex items-center justify-center gap-1.5">
+                  <span class="material-symbols-outlined text-[17px]">picture_as_pdf</span>
+                  ${L('Kartu Stok PDF', '库存卡 PDF')}
+                </button>
+                <button type="button" id="btn-prev-ks-xlsx" class="h-10 rounded-lg border border-inbound-green/40 bg-white hover:bg-inbound-badge-bg text-inbound-green text-xs font-bold flex items-center justify-center gap-1.5">
+                  <span class="material-symbols-outlined text-[17px]">table_view</span>
+                  ${L('Kartu Stok Excel', '库存卡 Excel')}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -1132,7 +1166,12 @@ window.ViewsDesktop = (function () {
               </button>
             </td>
             <td class="py-2.5 px-3 text-right whitespace-nowrap">
-              <button type="button" data-loc-pick="${Fmt.esc(l.Kode_Lokator)}" class="px-2.5 py-1 rounded-lg bg-primary-fixed text-primary-container font-bold">Label</button>
+              <div class="inline-flex items-center gap-1">
+                <button type="button" data-loc-ks-pdf="${Fmt.esc(l.Kode_Lokator)}" title="${L('Unduh Kartu Stok PDF', '下载库存卡 PDF')}" class="px-2 py-1 rounded-lg bg-danger-badge-bg/70 text-danger-red hover:bg-danger-badge-bg font-bold">PDF</button>
+                <button type="button" data-loc-ks-xlsx="${Fmt.esc(l.Kode_Lokator)}" title="${L('Unduh Kartu Stok Excel', '下载库存卡 Excel')}" class="px-2 py-1 rounded-lg bg-inbound-badge-bg/70 text-inbound-green hover:bg-inbound-badge-bg font-bold">XLS</button>
+                <button type="button" data-loc-ks-open="${Fmt.esc(l.Kode_Lokator)}" title="${L('Buka Kartu Stok', '打开库存卡')}" class="px-2 py-1 rounded-lg bg-surface-container-low text-on-surface hover:bg-surface-container font-bold">${T('kartu_stok_btn')}</button>
+                <button type="button" data-loc-pick="${Fmt.esc(l.Kode_Lokator)}" class="px-2.5 py-1 rounded-lg bg-primary-fixed text-primary-container font-bold">Label</button>
+              </div>
             </td>
           </tr>
         `;
@@ -1144,6 +1183,15 @@ window.ViewsDesktop = (function () {
           renderRows();
           renderPreview();
         });
+      });
+      tb.querySelectorAll('[data-loc-ks-pdf]').forEach(b => {
+        b.addEventListener('click', () => DocExport.exportKartuStokPdf(b.getAttribute('data-loc-ks-pdf')));
+      });
+      tb.querySelectorAll('[data-loc-ks-xlsx]').forEach(b => {
+        b.addEventListener('click', () => DocExport.exportKartuStokExcel(b.getAttribute('data-loc-ks-xlsx')));
+      });
+      tb.querySelectorAll('[data-loc-ks-open]').forEach(b => {
+        b.addEventListener('click', () => App.go('kartu-stok', { lokator: b.getAttribute('data-loc-ks-open') }));
       });
       tb.querySelectorAll('[data-loc-toggle]').forEach(b => {
         b.addEventListener('click', async () => {
@@ -1164,6 +1212,8 @@ window.ViewsDesktop = (function () {
     document.getElementById('loc-search').addEventListener('input', (e) => { search = e.target.value; renderRows(); });
     document.getElementById('btn-print-all-a4').addEventListener('click', () => DocExport.printA4BarcodeLabels(Store.getActiveLocators()));
     document.getElementById('btn-prev-a4-one').addEventListener('click', () => DocExport.printA4BarcodeLabels([selectedLoc]));
+    document.getElementById('btn-prev-ks-pdf').addEventListener('click', () => DocExport.exportKartuStokPdf(selectedLoc.Kode_Lokator));
+    document.getElementById('btn-prev-ks-xlsx').addEventListener('click', () => DocExport.exportKartuStokExcel(selectedLoc.Kode_Lokator));
     document.getElementById('btn-doc-bc-pdf').addEventListener('click', () => DocExport.terbitkanDokumenBarcodeResmi([]));
     document.getElementById('btn-prev-thermal').addEventListener('click', () => {
       StrukUI.pratinjau({
@@ -2315,6 +2365,488 @@ window.ViewsDesktop = (function () {
   }
 
   // --------------------------------------------------------------------------
+  // 14B. KARTU STOK PER LOKATOR (PRATINJAU + UNDUH PDF / EXCEL PER LOKATOR & MASSAL)
+  // --------------------------------------------------------------------------
+  function renderKartuStok(params) {
+    params = params || {};
+    const locs = Store.state.locators || [];
+    if (params.lokator) {
+      _kartuState.lokator = params.lokator;
+    } else if (!_kartuState.lokator && locs.length) {
+      _kartuState.lokator = locs[0].Kode_Lokator;
+    }
+
+    const activeLogs = () => _kartuState.fullLogs || Store.state.logs || [];
+
+    const html = `
+      <div class="flex flex-col gap-5">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <span class="font-mono text-xs text-primary-container font-bold uppercase tracking-wider">${L('Bin Card / Stock Card per Rak', '按库位查看与导出库存卡')}</span>
+            <h2 class="text-xl font-bold text-on-surface">${T('nav_kartu_stok')}</h2>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="ks-load-full" class="px-3 py-2 rounded-lg bg-white border border-border-crisp text-on-surface hover:bg-surface-container-low text-xs font-bold flex items-center gap-1.5 shadow-sm">
+              <span class="material-symbols-outlined text-[17px]">history</span>
+              <span id="ks-load-full-txt">${L('Muat Riwayat Lengkap', '加载完整历史')}</span>
+            </button>
+            <button type="button" id="ks-all-excel" class="px-3.5 py-2 rounded-lg bg-white border border-inbound-green/40 text-inbound-green hover:bg-inbound-badge-bg text-xs font-bold flex items-center gap-1.5 shadow-sm">
+              <span class="material-symbols-outlined text-[18px]">table_view</span>
+              ${L('Unduh Semua (Excel)', '全部导出 (Excel)')}
+            </button>
+            <button type="button" id="ks-all-pdf" class="px-3.5 py-2 rounded-lg bg-white border border-danger-red/40 text-danger-red hover:bg-danger-badge-bg text-xs font-bold flex items-center gap-1.5 shadow-sm">
+              <span class="material-symbols-outlined text-[18px]">picture_as_pdf</span>
+              ${L('Unduh Semua (PDF)', '全部导出 (PDF)')}
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+          <!-- Panel Kiri: Daftar Setiap Lokator + Tombol Unduh Cepat -->
+          <div class="xl:col-span-4 bg-surface-white rounded-xl border border-border-crisp shadow-sm overflow-hidden flex flex-col">
+            <div class="p-3 border-b border-border-crisp flex flex-col gap-2 bg-bg-canvas/60">
+              <div class="relative">
+                <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary text-[18px]">search</span>
+                <input id="ks-loc-search" type="text" value="${Fmt.esc(_kartuState.locSearch)}"
+                  placeholder="${L('Cari kode lokator atau zona...', '搜索库位代码或区域...')}"
+                  class="w-full h-9 pl-9 pr-3 rounded-lg bg-white border border-border-crisp text-xs focus:outline-none focus:ring-2 focus:ring-primary-container" />
+              </div>
+              <label class="inline-flex items-center gap-2 text-xs text-text-secondary font-semibold cursor-pointer select-none">
+                <input id="ks-only-active" type="checkbox" ${_kartuState.onlyActiveLocs ? 'checked' : ''} class="rounded border-border-crisp text-primary-container focus:ring-primary-container" />
+                <span>${L('Hanya tampilkan lokator yang ada stok / mutasi', '仅显示有库存或变动的库位')}</span>
+              </label>
+            </div>
+            <div id="ks-loc-list" class="divide-y divide-border-crisp max-h-[560px] overflow-y-auto"></div>
+          </div>
+
+          <!-- Panel Kanan: Kartu Stok Detail Lokator Terpilih -->
+          <div class="xl:col-span-8 flex flex-col gap-4">
+            <!-- Filter Periode & Pencarian Item -->
+            <div class="bg-surface-white rounded-xl p-3.5 border border-border-crisp shadow-sm grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end text-xs">
+              <div class="sm:col-span-4">
+                <label class="text-[11px] font-semibold text-text-secondary block mb-1">${L('Cari Barang / PO / Ket', '搜索货品 / PO / 备注')}</label>
+                <input id="ks-q" type="text" value="${Fmt.esc(_kartuState.q)}" placeholder="${L('Filter nama, brand, PO...', '筛选名称、品牌、PO...')}"
+                  class="w-full h-9 px-3 rounded-lg bg-bg-canvas border border-border-crisp focus:outline-none focus:ring-2 focus:ring-primary-container" />
+              </div>
+              <div class="sm:col-span-3">
+                <label class="text-[11px] font-semibold text-text-secondary block mb-1">${L('Dari Tanggal', '开始日期')}</label>
+                <input id="ks-from" type="date" value="${Fmt.esc(_kartuState.from)}" class="w-full h-9 px-2 rounded-lg bg-bg-canvas border border-border-crisp" />
+              </div>
+              <div class="sm:col-span-3">
+                <label class="text-[11px] font-semibold text-text-secondary block mb-1">${L('Sampai Tanggal', '结束日期')}</label>
+                <input id="ks-to" type="date" value="${Fmt.esc(_kartuState.to)}" class="w-full h-9 px-2 rounded-lg bg-bg-canvas border border-border-crisp" />
+              </div>
+              <div class="sm:col-span-2">
+                <button type="button" id="ks-reset" class="w-full h-9 rounded-lg text-primary-container font-bold hover:bg-primary-fixed/40 border border-border-crisp">${T('reset_filter')}</button>
+              </div>
+            </div>
+
+            <div id="ks-detail-wrap" class="flex flex-col gap-4"></div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    wrapDesktopShell('kartu-stok', T('nav_kartu_stok'), html);
+
+    const getFilteredLocatorsList = () => {
+      const q = _kartuState.locSearch.trim().toLowerCase();
+      const logs = activeLogs();
+      return (Store.state.locators || []).filter(l => {
+        if (q && !(String(l.Kode_Lokator) + ' ' + String(l.Zona_Area) + ' ' + String(l.Kode_Barcode)).toLowerCase().includes(q)) {
+          return false;
+        }
+        if (_kartuState.onlyActiveLocs) {
+          const k = Store.buildKartuStok(l.Kode_Lokator, { logsSource: logs });
+          if (k.currentStock.length === 0 && k.totalMutasiCount === 0) return false;
+        }
+        return true;
+      });
+    };
+
+    const renderLocatorList = () => {
+      const listEl = document.getElementById('ks-loc-list');
+      if (!listEl) return;
+      const list = getFilteredLocatorsList();
+      const stats = Store.getDashboardStats(7);
+      const logs = activeLogs();
+
+      if (!list.length) {
+        listEl.innerHTML = `<div class="p-6 text-center text-xs text-text-secondary">${L('Tidak ada lokator yang cocok.', '没有匹配的库位。')}</div>`;
+        return;
+      }
+
+      listEl.innerHTML = list.map(l => {
+        const kode = l.Kode_Lokator;
+        const isSel = String(kode).toUpperCase() === String(_kartuState.lokator || '').toUpperCase();
+        const pcs = stats.locQty[String(kode).toUpperCase()] || 0;
+        const skuCount = Store.getStockByLocator(kode).length;
+        const mutCount = logs.filter(tr =>
+          String(tr.Lokator_Asal || '').trim().toUpperCase() === String(kode).toUpperCase() ||
+          String(tr.Lokator_Tujuan || '').trim().toUpperCase() === String(kode).toUpperCase()
+        ).length;
+
+        return `
+          <div data-ks-pick="${Fmt.esc(kode)}" class="p-3 flex items-center justify-between gap-2 cursor-pointer transition-colors ${isSel ? 'bg-primary-fixed/50 border-l-4 border-l-primary-container' : 'hover:bg-surface-container-low/60'}">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5">
+                <span class="px-2 py-0.5 rounded bg-surface-container font-mono text-xs font-extrabold text-on-surface">${Fmt.esc(kode)}</span>
+                <span class="font-mono text-[11px] font-bold ${pcs > 0 ? 'text-inbound-green' : 'text-text-secondary'} tabular-nums">${Fmt.num(pcs)} pcs</span>
+                ${skuCount ? `<span class="text-[10px] text-text-secondary">(${skuCount} SKU)</span>` : ''}
+              </div>
+              <div class="text-[11px] text-text-secondary truncate mt-1">${Fmt.esc(l.Zona_Area || '-')} • ${mutCount} ${L('mutasi', '条变动')}</div>
+            </div>
+            <div class="flex items-center gap-1 shrink-0" onclick="event.stopPropagation()">
+              <button type="button" data-ks-row-pdf="${Fmt.esc(kode)}" title="${L('Unduh PDF Kartu Stok', '下载 PDF 库存卡')} ${Fmt.esc(kode)}"
+                class="h-8 px-2 rounded-lg bg-danger-badge-bg/70 hover:bg-danger-badge-bg text-danger-red text-[11px] font-bold flex items-center gap-0.5">
+                <span class="material-symbols-outlined text-[15px]">picture_as_pdf</span>PDF
+              </button>
+              <button type="button" data-ks-row-xls="${Fmt.esc(kode)}" title="${L('Unduh Excel Kartu Stok', '下载 Excel 库存卡')} ${Fmt.esc(kode)}"
+                class="h-8 px-2 rounded-lg bg-inbound-badge-bg/70 hover:bg-inbound-badge-bg text-inbound-green text-[11px] font-bold flex items-center gap-0.5">
+                <span class="material-symbols-outlined text-[15px]">table_view</span>XLS
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      listEl.querySelectorAll('[data-ks-pick]').forEach(el => {
+        el.addEventListener('click', () => {
+          _kartuState.lokator = el.getAttribute('data-ks-pick');
+          renderLocatorList();
+          renderDetail();
+          if (window.innerWidth < 1280) {
+            const detailEl = document.getElementById('ks-detail-wrap');
+            if (detailEl) detailEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+        });
+      });
+      listEl.querySelectorAll('[data-ks-row-pdf]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          DocExport.exportKartuStokPdf(btn.getAttribute('data-ks-row-pdf'), {
+            logsSource: activeLogs(),
+            from: _kartuState.from,
+            to: _kartuState.to,
+            q: _kartuState.q
+          });
+        });
+      });
+      listEl.querySelectorAll('[data-ks-row-xls]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          DocExport.exportKartuStokExcel(btn.getAttribute('data-ks-row-xls'), {
+            logsSource: activeLogs(),
+            from: _kartuState.from,
+            to: _kartuState.to,
+            q: _kartuState.q
+          });
+        });
+      });
+    };
+
+    const renderDetail = () => {
+      const wrap = document.getElementById('ks-detail-wrap');
+      if (!wrap) return;
+      const loadTxt = document.getElementById('ks-load-full-txt');
+      if (loadTxt) {
+        loadTxt.textContent = _kartuState.fullLogs
+          ? `${L('Riwayat Lengkap', '完整历史')} (${_kartuState.fullLogs.length})`
+          : `${L('Muat Riwayat Lengkap', '加载完整历史')} (${activeLogs().length})`;
+      }
+
+      if (!_kartuState.lokator) {
+        wrap.innerHTML = `<div class="bg-surface-white rounded-xl p-10 border border-border-crisp text-center text-sm text-text-secondary">${L('Pilih lokator di sebelah kiri untuk melihat dan mengunduh kartu stoknya.', '请在左侧选择库位以查看并下载其库存卡。')}</div>`;
+        return;
+      }
+
+      const opts = {
+        logsSource: activeLogs(),
+        from: _kartuState.from,
+        to: _kartuState.to,
+        q: _kartuState.q
+      };
+      const kartu = Store.buildKartuStok(_kartuState.lokator, opts);
+      const loc = kartu.locator;
+      const displayMuts = _kartuState.newestFirst ? kartu.mutations.slice().reverse() : kartu.mutations;
+
+      wrap.innerHTML = `
+        <!-- Kartu Header Lokator Terpilih + Tombol Unduh -->
+        <div class="bg-gradient-to-br from-primary-container to-primary-hover text-white rounded-xl p-5 shadow-md flex flex-wrap items-center justify-between gap-4">
+          <div class="flex items-center gap-3.5 min-w-0">
+            <div class="px-4 py-2.5 rounded-xl bg-white/20 text-center shrink-0">
+              <div class="text-[10px] uppercase tracking-wider text-on-primary-container font-bold">${T('lokator')}</div>
+              <div class="font-mono text-2xl font-extrabold leading-tight">${Fmt.esc(loc.Kode_Lokator)}</div>
+            </div>
+            <div class="min-w-0">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="px-2 py-0.5 rounded-full bg-white/20 text-[11px] font-bold">${Fmt.esc(loc.Status_Aktif || 'AKTIF')}</span>
+                <span class="font-mono text-xs text-on-primary-container">${Fmt.esc(loc.Kode_Barcode || ('LOC-' + loc.Kode_Lokator))}</span>
+              </div>
+              <div class="text-base font-bold truncate mt-1">${Fmt.esc(loc.Zona_Area || '-')}</div>
+              ${loc.Kapasitas_Keterangan ? `<div class="text-xs text-on-primary-container truncate">${Fmt.esc(loc.Kapasitas_Keterangan)}</div>` : ''}
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="ks-one-excel" class="h-10 px-4 rounded-xl bg-white text-inbound-green hover:bg-inbound-badge-bg text-xs font-bold flex items-center gap-1.5 shadow-sm">
+              <span class="material-symbols-outlined text-[18px]">table_view</span>
+              ${L('Unduh Excel', '下载 Excel')}
+            </button>
+            <button type="button" id="ks-one-pdf" class="h-10 px-4 rounded-xl bg-white text-danger-red hover:bg-danger-badge-bg text-xs font-bold flex items-center gap-1.5 shadow-sm">
+              <span class="material-symbols-outlined text-[18px]">picture_as_pdf</span>
+              ${L('Unduh PDF', '下载 PDF')}
+            </button>
+          </div>
+        </div>
+
+        <!-- 4 KPI Ringkasan -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div class="bg-surface-white rounded-xl p-3.5 border border-border-crisp shadow-sm">
+            <div class="text-[11px] font-bold uppercase text-text-secondary">${L('Stok Saat Ini', '当前库存')}</div>
+            <div class="font-mono text-xl font-bold text-on-surface mt-0.5 tabular-nums">${Fmt.num(kartu.totalStockPcs)} <span class="text-xs font-normal text-text-secondary">pcs</span></div>
+            <div class="text-[11px] text-text-secondary font-mono">${Fmt.num(kartu.totalStockKtn)} ${L('karton', '箱')}</div>
+          </div>
+          <div class="bg-surface-white rounded-xl p-3.5 border border-border-crisp shadow-sm">
+            <div class="text-[11px] font-bold uppercase text-text-secondary">${L('SKU / PO Aktif', '活跃 SKU / PO')}</div>
+            <div class="font-mono text-xl font-bold text-primary-container mt-0.5 tabular-nums">${kartu.skuCount} <span class="text-xs font-normal text-text-secondary">SKU</span></div>
+            <div class="text-[11px] text-text-secondary font-mono">${kartu.poCount} PO Buyer</div>
+          </div>
+          <div class="bg-surface-white rounded-xl p-3.5 border border-border-crisp shadow-sm">
+            <div class="text-[11px] font-bold uppercase text-text-secondary">${L('Total Masuk', '累计入库')}</div>
+            <div class="font-mono text-xl font-bold text-inbound-green mt-0.5 tabular-nums">+${Fmt.num(kartu.totalMasukPcs)}</div>
+            <div class="text-[11px] text-text-secondary font-mono">+${Fmt.num(kartu.totalMasukKtn)} ${L('karton', '箱')}</div>
+          </div>
+          <div class="bg-surface-white rounded-xl p-3.5 border border-border-crisp shadow-sm">
+            <div class="text-[11px] font-bold uppercase text-text-secondary">${L('Total Keluar', '累计出库')}</div>
+            <div class="font-mono text-xl font-bold text-outbound-orange mt-0.5 tabular-nums">-${Fmt.num(kartu.totalKeluarPcs)}</div>
+            <div class="text-[11px] text-text-secondary font-mono">-${Fmt.num(kartu.totalKeluarKtn)} ${L('karton', '箱')}</div>
+          </div>
+        </div>
+
+        <!-- Tabel 1: Saldo Stok Saat Ini di Lokator -->
+        <div class="bg-surface-white rounded-xl border border-border-crisp shadow-sm overflow-hidden">
+          <div class="px-4 py-3 bg-surface-container-low border-b border-border-crisp flex items-center justify-between gap-2">
+            <span class="text-xs font-bold uppercase tracking-wider text-on-surface">1. ${L('Saldo Stok Saat Ini di Lokator', '当前库存明细')} ${Fmt.esc(loc.Kode_Lokator)}</span>
+            <span class="font-mono text-xs font-bold text-primary-container">${kartu.skuCount} item • ${Fmt.num(kartu.totalStockPcs)} pcs</span>
+          </div>
+          ${!kartu.currentStock.length ? `
+            <div class="p-6 text-center text-xs text-text-secondary">${L('Lokator ini sedang kosong (0 pcs).', '该库位当前为空 (0 件)。')}</div>
+          ` : `
+            <div class="hidden md:block overflow-x-auto">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr class="bg-bg-canvas text-text-secondary uppercase border-b border-border-crisp">
+                    <th class="py-2.5 px-3">${T('tgl_masuk')}</th>
+                    <th class="py-2.5 px-3">${T('nama_barang')}</th>
+                    <th class="py-2.5 px-2">${T('brand')}</th>
+                    <th class="py-2.5 px-2">${T('po_buyer')}</th>
+                    <th class="py-2.5 px-2">${T('po_internal')}</th>
+                    <th class="py-2.5 px-2">${T('warna')} / ${T('size')}</th>
+                    <th class="py-2.5 px-2 text-right">${T('qty_pcs')}</th>
+                    <th class="py-2.5 px-3 text-right">${T('karton')}</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-border-crisp">
+                  ${kartu.currentStock.map(s => `
+                    <tr class="hover:bg-surface-container-low/40">
+                      <td class="py-2 px-3 font-mono text-text-secondary whitespace-nowrap">${Fmt.dateShort(Fmt.ymd(s.Tanggal_Masuk) || Fmt.ymd(s.Last_Updated))}</td>
+                      <td class="py-2 px-3 font-semibold text-on-surface">${Fmt.esc(s.Nama_Barang)}</td>
+                      <td class="py-2 px-2">${Fmt.esc(s.Brand)}</td>
+                      <td class="py-2 px-2 font-mono">${Fmt.esc(s.PO_Buyer)}</td>
+                      <td class="py-2 px-2 font-mono">${Fmt.esc(s.PO_Internal)}</td>
+                      <td class="py-2 px-2">${Fmt.esc(s.Warna)} / <span class="font-semibold">${Fmt.esc(s.Size)}</span></td>
+                      <td class="py-2 px-2 text-right font-mono font-bold tabular-nums">${Fmt.num(s.Qty_Pcs)} ${Fmt.esc(s.Satuan || 'pcs')}</td>
+                      <td class="py-2 px-3 text-right font-mono tabular-nums">${Fmt.num(s.Kemasan_Karton)}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+            <div class="md:hidden divide-y divide-border-crisp">
+              ${kartu.currentStock.map(s => `
+                <div class="p-3 flex flex-col gap-1 text-xs">
+                  <div class="flex justify-between gap-2 font-bold text-on-surface">
+                    <span>${Fmt.esc(s.Nama_Barang)} (${Fmt.esc(s.Brand)})</span>
+                    <span class="font-mono text-inbound-green shrink-0">${Fmt.num(s.Qty_Pcs)} pcs</span>
+                  </div>
+                  <div class="font-mono text-[11px] text-text-secondary">${Fmt.esc(s.PO_Buyer)} • ${Fmt.esc(s.PO_Internal)} • ${Fmt.esc(s.Warna)}/${Fmt.esc(s.Size)} • ${Fmt.num(s.Kemasan_Karton)} ktn</div>
+                </div>
+              `).join('')}
+            </div>
+          `}
+        </div>
+
+        <!-- Tabel 2: Mutasi Kartu Stok (Masuk / Keluar / Saldo Berjalan) -->
+        <div class="bg-surface-white rounded-xl border border-border-crisp shadow-sm overflow-hidden">
+          <div class="px-4 py-3 bg-surface-container-low border-b border-border-crisp flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span class="text-xs font-bold uppercase tracking-wider text-on-surface">2. ${L('Kartu Mutasi Stok Lokator', '库位出入库流水卡')} ${Fmt.esc(loc.Kode_Lokator)}</span>
+              <span class="ml-2 text-[11px] font-mono text-text-secondary">(${L('Saldo Awal', '期初')}: ${Fmt.num(kartu.saldoAwalPcs)} → ${L('Saldo Akhir', '期末')}: ${Fmt.num(kartu.saldoAkhirPcs)} pcs)</span>
+            </div>
+            <button type="button" id="ks-toggle-order" class="px-2.5 py-1 rounded-lg bg-white border border-border-crisp text-[11px] font-bold text-primary-container hover:bg-primary-fixed/30">
+              ${_kartuState.newestFirst ? L('Urutan: Terbaru ↑', '排序：最新 ↑') : L('Urutan: Kronologis ↓', '排序：时间顺序 ↓')}
+            </button>
+          </div>
+          ${!displayMuts.length ? `
+            <div class="p-8 text-center text-xs text-text-secondary">${L('Belum ada mutasi transaksi untuk lokator ini pada filter yang dipilih.', '所选条件下该库位暂无流水记录。')}</div>
+          ` : `
+            <div class="hidden md:block overflow-x-auto max-h-[520px] overflow-y-auto">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead class="sticky top-0 bg-bg-canvas text-text-secondary uppercase border-b border-border-crisp">
+                  <tr>
+                    <th class="py-2.5 px-3">${L('Waktu / Tgl', '时间 / 日期')}</th>
+                    <th class="py-2.5 px-2">${L('Jenis', '类型')}</th>
+                    <th class="py-2.5 px-3">${T('nama_barang')}</th>
+                    <th class="py-2.5 px-2">${L('PO / Warna / Size', 'PO / 颜色 / 尺码')}</th>
+                    <th class="py-2.5 px-2">${L('Asal / Tujuan', '来源 / 去向')}</th>
+                    <th class="py-2.5 px-2 text-right text-inbound-green">${L('Masuk', '入库')}</th>
+                    <th class="py-2.5 px-2 text-right text-danger-red">${L('Keluar', '出库')}</th>
+                    <th class="py-2.5 px-2 text-right">${L('Saldo', '结余')}</th>
+                    <th class="py-2.5 px-2">${T('petugas')}</th>
+                    <th class="py-2.5 px-3">${T('keterangan')}</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-border-crisp">
+                  ${displayMuts.map(m => {
+                    const l = m.raw;
+                    return `
+                      <tr class="hover:bg-surface-container-low/40">
+                        <td class="py-2 px-3 whitespace-nowrap text-text-secondary">
+                          <div class="font-mono font-semibold text-on-surface">${Fmt.dateShort(m.tglDoc)}</div>
+                          <div class="text-[11px]">${Fmt.dateTime(l.Timestamp)}</div>
+                        </td>
+                        <td class="py-2 px-2">${Fmt.trxBadge(l.Jenis_Transaksi)}</td>
+                        <td class="py-2 px-3 font-semibold text-on-surface">${Fmt.esc(l.Nama_Barang)} <span class="text-text-secondary font-normal">(${Fmt.esc(l.Brand)})</span></td>
+                        <td class="py-2 px-2 font-mono text-[11px]">${Fmt.esc(l.PO_Buyer)} • ${Fmt.esc(l.Warna)}/${Fmt.esc(l.Size)}</td>
+                        <td class="py-2 px-2 font-mono text-[11px]">${Fmt.esc(m.pihak)}</td>
+                        <td class="py-2 px-2 text-right font-mono font-bold text-inbound-green tabular-nums">${m.masukPcs ? ('+' + Fmt.num(m.masukPcs)) : '-'}</td>
+                        <td class="py-2 px-2 text-right font-mono font-bold text-danger-red tabular-nums">${m.keluarPcs ? ('-' + Fmt.num(m.keluarPcs)) : '-'}</td>
+                        <td class="py-2 px-2 text-right font-mono font-bold text-on-surface tabular-nums">${Fmt.num(m.saldoPcs)}</td>
+                        <td class="py-2 px-2">${Fmt.esc(l.Petugas_Nama || '-')}</td>
+                        <td class="py-2 px-3 text-text-secondary">${Fmt.esc(l.Keterangan || '-')}</td>
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+            <div class="md:hidden divide-y divide-border-crisp">
+              ${displayMuts.map(m => {
+                const l = m.raw;
+                return `
+                  <div class="p-3 flex flex-col gap-1 text-xs">
+                    <div class="flex items-center justify-between gap-2">
+                      ${Fmt.trxBadge(l.Jenis_Transaksi)}
+                      <span class="font-mono text-[11px] text-text-secondary">${Fmt.dateTime(l.Timestamp)}</span>
+                    </div>
+                    <div class="font-bold text-on-surface">${Fmt.esc(l.Nama_Barang)} (${Fmt.esc(l.Brand)})</div>
+                    <div class="font-mono text-[11px] text-text-secondary">${Fmt.esc(m.pihak)} • ${Fmt.esc(l.PO_Buyer)} • ${Fmt.esc(l.Warna)}/${Fmt.esc(l.Size)}</div>
+                    <div class="flex items-center justify-between pt-1 font-mono font-bold">
+                      <span>${m.masukPcs ? `<span class="text-inbound-green">+${Fmt.num(m.masukPcs)}</span>` : `<span class="text-danger-red">-${Fmt.num(m.keluarPcs)}</span>`} pcs</span>
+                      <span class="text-on-surface">${L('Saldo', '结余')}: ${Fmt.num(m.saldoPcs)} pcs</span>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          `}
+        </div>
+      `;
+
+      document.getElementById('ks-one-pdf').addEventListener('click', () => {
+        DocExport.exportKartuStokPdf(loc.Kode_Lokator, opts);
+      });
+      document.getElementById('ks-one-excel').addEventListener('click', () => {
+        DocExport.exportKartuStokExcel(loc.Kode_Lokator, opts);
+      });
+      const toggleOrderBtn = document.getElementById('ks-toggle-order');
+      if (toggleOrderBtn) {
+        toggleOrderBtn.addEventListener('click', () => {
+          _kartuState.newestFirst = !_kartuState.newestFirst;
+          renderDetail();
+        });
+      }
+    };
+
+    _activeRefreshFn = () => {
+      renderLocatorList();
+      renderDetail();
+    };
+
+    renderLocatorList();
+    renderDetail();
+
+    // Jika log boot mendekati batas 600, muat riwayat lengkap di latar belakang agar kartu stok akurat
+    if (!_kartuState.fullLogs && (Store.state.logs || []).length >= 550) {
+      DocExport.ensureFullLogsForKartuStok(false).then(full => {
+        if (Array.isArray(full) && full.length > (Store.state.logs || []).length) {
+          _kartuState.fullLogs = full;
+          if (document.getElementById('ks-detail-wrap')) {
+            renderLocatorList();
+            renderDetail();
+          }
+        }
+      });
+    }
+
+    let _ksLocTimer = null;
+    document.getElementById('ks-loc-search').addEventListener('input', (e) => {
+      _kartuState.locSearch = e.target.value;
+      if (_ksLocTimer) clearTimeout(_ksLocTimer);
+      _ksLocTimer = setTimeout(() => renderLocatorList(), 80);
+    });
+    document.getElementById('ks-only-active').addEventListener('change', (e) => {
+      _kartuState.onlyActiveLocs = Boolean(e.target.checked);
+      renderLocatorList();
+    });
+
+    let _ksQTimer = null;
+    document.getElementById('ks-q').addEventListener('input', (e) => {
+      _kartuState.q = e.target.value;
+      if (_ksQTimer) clearTimeout(_ksQTimer);
+      _ksQTimer = setTimeout(() => renderDetail(), 100);
+    });
+    document.getElementById('ks-from').addEventListener('change', (e) => { _kartuState.from = e.target.value; renderDetail(); });
+    document.getElementById('ks-to').addEventListener('change', (e) => { _kartuState.to = e.target.value; renderDetail(); });
+    document.getElementById('ks-reset').addEventListener('click', () => {
+      _kartuState.q = '';
+      _kartuState.from = '';
+      _kartuState.to = '';
+      document.getElementById('ks-q').value = '';
+      document.getElementById('ks-from').value = '';
+      document.getElementById('ks-to').value = '';
+      renderDetail();
+    });
+
+    document.getElementById('ks-load-full').addEventListener('click', async () => {
+      Toast.show(L('Memuat seluruh riwayat transaksi dari server...', '正在从服务器加载完整历史记录...'), 'info');
+      const full = await DocExport.ensureFullLogsForKartuStok(true);
+      _kartuState.fullLogs = full;
+      renderLocatorList();
+      renderDetail();
+      Toast.show(`${L('Riwayat dimuat', '已加载历史记录')}: ${full.length} ${L('transaksi', '条')}`, 'success');
+    });
+
+    document.getElementById('ks-all-pdf').addEventListener('click', () => {
+      const codes = getFilteredLocatorsList().map(l => l.Kode_Lokator);
+      DocExport.exportAllKartuStokPdf(codes, {
+        logsSource: activeLogs(),
+        from: _kartuState.from,
+        to: _kartuState.to,
+        q: _kartuState.q
+      });
+    });
+    document.getElementById('ks-all-excel').addEventListener('click', () => {
+      const codes = getFilteredLocatorsList().map(l => l.Kode_Lokator);
+      DocExport.exportAllKartuStokExcel(codes, {
+        logsSource: activeLogs(),
+        from: _kartuState.from,
+        to: _kartuState.to,
+        q: _kartuState.q
+      });
+    });
+  }
+
+  // --------------------------------------------------------------------------
   // 15. MASTER BUYER (KHUSUS OWNER)
   // --------------------------------------------------------------------------
   function renderMasterBuyer() {
@@ -2465,6 +2997,7 @@ window.ViewsDesktop = (function () {
     renderApprovalSto,
     renderLaporan,
     renderLaporanKeluar,
+    renderKartuStok,
     renderMasterLokator,
     renderMasterBuyer,
     renderManajemenUser,

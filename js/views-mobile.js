@@ -350,6 +350,11 @@ window.ViewsMobile = (function () {
             <span class="material-symbols-outlined text-outbound-orange text-[20px]">local_shipping</span>
             <span>${L('LAPORAN BARANG KELUAR', '出库报表')}</span>
           </button>
+          <button type="button" data-go="kartu-stok"
+            class="touch-btn sm:col-span-2 w-full h-[54px] bg-surface-white rounded-xl shadow-sm border border-primary-container/30 px-4 flex items-center justify-center gap-2 text-primary-container text-sm font-bold active:scale-[0.98] transition-transform">
+            <span class="material-symbols-outlined text-primary-container text-[20px]">article</span>
+            <span>${L('UNDUH KARTU STOK LOKATOR', '下载库位库存卡')}</span>
+          </button>
         </div>
 
         ${isMgr ? `
@@ -591,10 +596,16 @@ window.ViewsMobile = (function () {
                 <p class="text-[11px] text-on-primary-container font-mono">${L('Barcode', '条码')}: ${Fmt.esc(loc.Kode_Barcode || ('LOC-' + canonicalCode))}</p>
               </div>
             </div>
-            <button type="button" id="btn-print-loc-thermal" class="px-3 py-1.5 rounded-full bg-white text-primary-container text-xs font-bold flex items-center gap-1 shadow-sm shrink-0 active:scale-95">
-              <span class="material-symbols-outlined text-[15px]">print</span>
-              ${L('Label', '标签')}
-            </button>
+            <div class="flex flex-col gap-1.5 shrink-0">
+              <button type="button" id="btn-print-loc-thermal" class="px-3 py-1.5 rounded-full bg-white text-primary-container text-xs font-bold flex items-center justify-center gap-1 shadow-sm active:scale-95">
+                <span class="material-symbols-outlined text-[15px]">print</span>
+                ${L('Label', '标签')}
+              </button>
+              <button type="button" id="btn-scan-kartu-stok" class="px-3 py-1.5 rounded-full bg-white/95 text-on-surface text-xs font-bold flex items-center justify-center gap-1 shadow-sm active:scale-95">
+                <span class="material-symbols-outlined text-[15px] text-primary-container">article</span>
+                ${T('kartu_stok_btn')}
+              </button>
+            </div>
           </div>
 
           <!-- Ringkasan Resume Qty Besar -->
@@ -742,6 +753,56 @@ window.ViewsMobile = (function () {
           }
         });
       });
+
+      const ksBtn = document.getElementById('btn-scan-kartu-stok');
+      if (ksBtn) {
+        ksBtn.addEventListener('click', () => {
+          Modal.open(`
+            <div class="p-4 border-b border-border-crisp flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <span class="material-symbols-outlined text-primary-container">article</span>
+                <h3 class="font-bold text-base">${T('kartu_stok_btn')} — ${Fmt.esc(canonicalCode)}</h3>
+              </div>
+              <button type="button" onclick="Modal.close()" class="w-8 h-8 rounded-full hover:bg-bg-canvas flex items-center justify-center">
+                <span class="material-symbols-outlined text-[20px]">close</span>
+              </button>
+            </div>
+            <div class="p-4 flex flex-col gap-2.5">
+              <div class="p-3 rounded-xl bg-bg-canvas border border-border-crisp text-xs flex items-center justify-between">
+                <div>
+                  <div class="font-bold text-on-surface">${Fmt.esc(loc.Zona_Area || '-')}</div>
+                  <div class="font-mono text-text-secondary">${items.length} SKU • ${Fmt.num(totPcs)} pcs • ${Fmt.num(totKtn)} ${L('ktn', '箱')}</div>
+                </div>
+                <span class="px-2.5 py-1 rounded-lg bg-primary-fixed text-primary-container font-mono font-bold">${Fmt.esc(canonicalCode)}</span>
+              </div>
+              <button type="button" id="m-ks-pdf" class="h-11 rounded-xl bg-danger-red hover:opacity-95 text-white text-sm font-bold flex items-center justify-center gap-2">
+                <span class="material-symbols-outlined text-[19px]">picture_as_pdf</span>
+                ${L('Unduh Kartu Stok PDF', '下载库存卡 PDF')}
+              </button>
+              <button type="button" id="m-ks-xls" class="h-11 rounded-xl bg-inbound-green hover:opacity-95 text-white text-sm font-bold flex items-center justify-center gap-2">
+                <span class="material-symbols-outlined text-[19px]">table_view</span>
+                ${L('Unduh Kartu Stok Excel (.xlsx)', '下载库存卡 Excel')}
+              </button>
+              <button type="button" id="m-ks-open" class="h-11 rounded-xl border border-border-crisp bg-white hover:bg-surface-container-low text-on-surface text-sm font-bold flex items-center justify-center gap-2">
+                <span class="material-symbols-outlined text-[19px] text-primary-container">open_in_new</span>
+                ${L('Lihat Pratinjau Kartu Stok', '查看库存卡详情')}
+              </button>
+            </div>
+          `);
+          document.getElementById('m-ks-pdf').addEventListener('click', () => {
+            Modal.close();
+            DocExport.exportKartuStokPdf(canonicalCode);
+          });
+          document.getElementById('m-ks-xls').addEventListener('click', () => {
+            Modal.close();
+            DocExport.exportKartuStokExcel(canonicalCode);
+          });
+          document.getElementById('m-ks-open').addEventListener('click', () => {
+            Modal.close();
+            App.go('kartu-stok', { lokator: canonicalCode });
+          });
+        });
+      }
 
       area.querySelectorAll('[data-card-label]').forEach(btn => {
         btn.addEventListener('click', () => {

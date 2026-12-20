@@ -303,6 +303,216 @@ window.Store = (function () {
     };
   }
 
+  function toYmdStr(val) {
+    if (!val) return '';
+    const s = String(val).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    const d = new Date(s);
+    if (isNaN(d.getTime())) return s.slice(0, 10);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+
+  function buildKartuStok(kodeLokator, opts) {
+    opts = opts || {};
+    const target = String(kodeLokator || '').trim().toUpperCase();
+    const locObj = (state.locators || []).find(l => String(l.Kode_Lokator || '').trim().toUpperCase() === target) || {
+      Kode_Lokator: kodeLokator || '-',
+      Zona_Area: '-',
+      Kode_Barcode: kodeLokator ? ('LOC-' + kodeLokator) : '-',
+      Kapasitas_Keterangan: '',
+      Status_Aktif: 'AKTIF'
+    };
+    const canonical = String(locObj.Kode_Lokator || kodeLokator || '').trim();
+    const canonicalUp = canonical.toUpperCase();
+
+    const stockSrc = Array.isArray(opts.stockSource) ? opts.stockSource : (state.stock || []);
+    const logsSrc = Array.isArray(opts.logsSource) ? opts.logsSource : (state.logs || []);
+
+    const unfilteredStock = stockSrc.filter(s => String(s.Lokator || '').trim().toUpperCase() === canonicalUp);
+    const curTotalPcs = unfilteredStock.reduce((a, b) => a + Number(b.Qty_Pcs || 0), 0);
+    const curTotalKtn = unfilteredStock.reduce((a, b) => a + Number(b.Kemasan_Karton || 0), 0);
+
+    // Kumpulkan seluruh mutasi yang melibatkan lokator ini, urutkan kronologis (terlama -> terbaru)
+    const rawMatched = [];
+    logsSrc.forEach(l => {
+      const jenis = String(l.Jenis_Transaksi || '');
+      const asal = String(l.Lokator_Asal || '').trim().toUpperCase();
+      const tujuan = String(l.Lokator_Tujuan || '').trim().toUpperCase();
+      const qty = Number(l.Qty_Pcs || 0);
+      const ktn = Number(l.Kemasan_Karton || 0);
+
+      let masukPcs = 0, keluarPcs = 0, masukKtn = 0, keluarKtn = 0;
+      let deltaPcs = 0, deltaKtn = 0;
+      let arah = '', pihak = '';
+
+      if (jenis === 'MASUK_PRODUKSI') {
+        if (tujuan !== canonicalUp) return;
+        masukPcs = qty; masukKtn = ktn;
+        deltaPcs = qty; deltaKtn = ktn;
+        arah = 'MASUK'; pihak = l.Lokator_Asal || 'PRODUKSI';
+      } else if (jenis === 'KELUAR_BUYER') {
+        if (asal !== canonicalUp) return;
+        keluarPcs = qty; keluarKtn = ktn;
+        deltaPcs = -qty; deltaKtn = -ktn;
+        arah = 'KELUAR'; pihak = l.Buyer ? ('BUYER: ' + l.Buyer) : (l.Lokator_Tujuan || 'BUYER');
+      } else if (jenis === 'PINDAH_LOKASI') {
+        if (asal === canonicalUp) {
+          keluarPcs = qty; keluarKtn = ktn;
+          deltaPcs = -qty; deltaKtn = -ktn;
+          arah = 'PINDAH KELUAR'; pihak = '→ ' + (l.Lokator_Tujuan || '-');
+        } else if (tujuan === canonicalUp) {
+          masukPcs = qty; masukKtn = ktn;
+          deltaPcs = qty; deltaKtn = ktn;
+          arah = 'PINDAH MASUK'; pihak = '← ' + (l.Lokator_Asal || '-');
+        } else {
+          return;
+        }
+      } else if (jenis === 'PENYESUAIAN_STO') {
+        if (tujuan !== canonicalUp && asal !== canonicalUp) return;
+        deltaPcs = qty; deltaKtn = ktn;
+        if (qty >= 0) { masukPcs = qty; masukKtn = Math.max(0, ktn); }
+        else { keluarPcs = Math.abs(qty); keluarKtn = Math.abs(Math.min(0, ktn)); }
+        arah = 'STO'; pihak = 'STOK OPNAME';
+      } else if (jenis === 'KOREKSI_DATA') {
+        if (asal === canonicalUp && tujuan === canonicalUp) {
+          deltaPcs = qty; deltaKtn = ktn;
+          if (qty >= 0) { masukPcs = qty; masukKtn = Math.max(0, ktn); }
+          else { keluarPcs = Math.abs(qty); keluarKtn = Math.abs(Math.min(0, ktn)); }
+          arah = 'KOREKSI'; pihak = 'KOREKSI DATA';
+        } else if (asal === canonicalUp) {
+          deltaPcs = qty < 0 ? qty : 0;
+          deltaKtn = ktn < 0 ? ktn : 0;
+          if (qty < 0) { keluarPcs = Math.abs(qty); keluarKtn = Math.abs(ktn); }
+          arah = 'KOREKSI'; pihak = '→ ' + (l.Lokator_Tujuan || '-');
+        } else if (tujuan === canonicalUp) {
+          deltaPcs = qty > 0 ? qty : 0;
+          deltaKtn = ktn > 0 ? ktn : 0;
+          if (qty > 0) { masukPcs = qty; masukKtn = ktn; }
+          arah = 'KOREKSI'; pihak = '← ' + (l.Lokator_Asal || '-');
+        } else {
+          return;
+        }
+      } else if (jenis === 'BATAL_TRANSAKSI') {
+        if (tujuan === canonicalUp) {
+          masukPcs = qty; masukKtn = ktn;
+          deltaPcs = qty; deltaKtn = ktn;
+          arah = 'BATAL (+)'; pihak = '← ' + (l.Lokator_Asal || '-');
+        } else if (asal === canonicalUp) {
+          keluarPcs = qty; keluarKtn = ktn;
+          deltaPcs = -qty; deltaKtn = -ktn;
+          arah = 'BATAL (-)'; pihak = '→ ' + (l.Lokator_Tujuan || '-');
+        } else {
+          return;
+        }
+      } else {
+        return;
+      }
+
+      const ts = new Date(l.Timestamp || 0).getTime() || 0;
+      const tglDoc = jenis === 'KELUAR_BUYER'
+        ? (toYmdStr(l.Tanggal_Keluar) || toYmdStr(l.Timestamp))
+        : jenis === 'MASUK_PRODUKSI'
+          ? (toYmdStr(l.Tanggal_Masuk) || toYmdStr(l.Timestamp))
+          : (toYmdStr(l.Timestamp) || toYmdStr(l.Tanggal_Keluar) || toYmdStr(l.Tanggal_Masuk));
+      rawMatched.push({
+        raw: l,
+        ts,
+        tglDoc,
+        arah,
+        pihak,
+        masukPcs,
+        keluarPcs,
+        masukKtn,
+        keluarKtn,
+        deltaPcs,
+        deltaKtn,
+        saldoPcs: 0,
+        saldoKtn: 0
+      });
+    });
+
+    rawMatched.sort((a, b) => a.ts - b.ts);
+
+    // Hitung saldo berjalan mundur dari stok aktual saat ini agar saldo akhir selalu konsisten
+    let balPcs = curTotalPcs;
+    let balKtn = curTotalKtn;
+    for (let i = rawMatched.length - 1; i >= 0; i--) {
+      rawMatched[i].saldoPcs = balPcs;
+      rawMatched[i].saldoKtn = balKtn;
+      balPcs -= rawMatched[i].deltaPcs;
+      balKtn -= rawMatched[i].deltaKtn;
+    }
+
+    const q = String(opts.q || '').trim().toLowerCase();
+    const from = String(opts.from || '').trim();
+    const to = String(opts.to || '').trim();
+
+    const filteredStock = q ? unfilteredStock.filter(s =>
+      [s.Nama_Barang, s.Brand, s.PO_Buyer, s.PO_Internal, s.Warna, s.Size, s.Keterangan]
+        .join(' ').toLowerCase().includes(q)
+    ) : unfilteredStock;
+
+    const filteredMutations = rawMatched.filter(m => {
+      if (from && m.tglDoc < from) return false;
+      if (to && m.tglDoc > to) return false;
+      if (q) {
+        const l = m.raw;
+        const hay = [l.ID_Transaksi, l.Nama_Barang, l.Brand, l.PO_Buyer, l.PO_Internal, l.Warna, l.Size, l.Buyer, l.Petugas_Nama, l.Keterangan, m.arah, m.pihak].join(' ').toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const totalStockPcs = filteredStock.reduce((a, b) => a + Number(b.Qty_Pcs || 0), 0);
+    const totalStockKtn = filteredStock.reduce((a, b) => a + Number(b.Kemasan_Karton || 0), 0);
+    const poCount = new Set(filteredStock.map(s => String(s.PO_Buyer || '').trim()).filter(Boolean)).size;
+
+    const totalMasukPcs = filteredMutations.reduce((a, m) => a + m.masukPcs, 0);
+    const totalMasukKtn = filteredMutations.reduce((a, m) => a + m.masukKtn, 0);
+    const totalKeluarPcs = filteredMutations.reduce((a, m) => a + m.keluarPcs, 0);
+    const totalKeluarKtn = filteredMutations.reduce((a, m) => a + m.keluarKtn, 0);
+
+    let saldoAwalPcs = curTotalPcs;
+    let saldoAwalKtn = curTotalKtn;
+    let saldoAkhirPcs = curTotalPcs;
+    let saldoAkhirKtn = curTotalKtn;
+
+    if (filteredMutations.length) {
+      saldoAwalPcs = filteredMutations[0].saldoPcs - filteredMutations[0].deltaPcs;
+      saldoAwalKtn = filteredMutations[0].saldoKtn - filteredMutations[0].deltaKtn;
+      saldoAkhirPcs = filteredMutations[filteredMutations.length - 1].saldoPcs;
+      saldoAkhirKtn = filteredMutations[filteredMutations.length - 1].saldoKtn;
+    }
+
+    return {
+      locator: locObj,
+      currentStock: filteredStock,
+      totalStockPcs,
+      totalStockKtn,
+      skuCount: filteredStock.length,
+      poCount,
+      mutations: filteredMutations,
+      totalMutasiCount: rawMatched.length,
+      totalMasukPcs,
+      totalMasukKtn,
+      totalKeluarPcs,
+      totalKeluarKtn,
+      saldoAwalPcs,
+      saldoAwalKtn,
+      saldoAkhirPcs,
+      saldoAkhirKtn
+    };
+  }
+
+  function buildAllKartuStok(opts) {
+    opts = opts || {};
+    const onlyWithActivity = Boolean(opts.onlyWithActivity);
+    const list = (state.locators || []).map(l => buildKartuStok(l.Kode_Lokator, opts));
+    return onlyWithActivity
+      ? list.filter(k => k.currentStock.length > 0 || k.mutations.length > 0)
+      : list;
+  }
+
   hydrate();
 
   return {
@@ -325,7 +535,9 @@ window.Store = (function () {
     getPendingStoCount,
     getAutocompleteItems,
     getDistinctField,
-    getDashboardStats
+    getDashboardStats,
+    buildKartuStok,
+    buildAllKartuStok
   };
 })();
 
