@@ -3022,6 +3022,14 @@ window.ViewsDesktop = (function () {
               ${T('export_pdf')}
             </button>
             ${isMgr ? `
+              <button type="button" id="po-btn-tpl" class="px-3 py-2 rounded-lg bg-white border border-border-crisp text-on-surface hover:bg-surface-container-low text-xs font-bold flex items-center gap-1.5 shadow-sm">
+                <span class="material-symbols-outlined text-[17px] text-primary-container">download</span>
+                ${L('Template Excel', 'Excel 模板')}
+              </button>
+              <button type="button" id="po-btn-upload" class="px-3 py-2 rounded-lg bg-inbound-green hover:bg-inbound-badge-text text-white text-xs font-bold flex items-center gap-1.5 shadow-sm">
+                <span class="material-symbols-outlined text-[17px]">upload_file</span>
+                ${L('Upload Excel', '上传 Excel')}
+              </button>
               <button type="button" id="po-btn-add" class="px-4 py-2 rounded-lg bg-primary-container hover:bg-primary-hover text-white text-xs font-bold flex items-center gap-1.5 shadow-sm">
                 <span class="material-symbols-outlined text-[18px]">add</span>
                 ${L('Input PO Internal', '录入内部PO')}
@@ -3594,8 +3602,146 @@ window.ViewsDesktop = (function () {
       renderBody();
     });
 
+    const openUploadPoModal = () => {
+      let parsed = null;
+      Modal.open(`
+        <div class="p-4 border-b border-border-crisp flex items-center justify-between">
+          <div>
+            <span class="text-[11px] font-mono font-bold text-inbound-green uppercase">${L('IMPORT MASSAL EXCEL', 'EXCEL 批量导入')}</span>
+            <h3 class="font-bold text-base text-on-surface">${L('Upload Excel PO Internal', '上传内部PO Excel')}</h3>
+          </div>
+          <button type="button" onclick="Modal.close()" class="w-8 h-8 rounded-full hover:bg-bg-canvas flex items-center justify-center"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <div class="p-4 flex flex-col gap-3.5 overflow-y-auto">
+          <div class="rounded-xl bg-primary-fixed/40 border border-primary-fixed-dim p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="text-on-surface">
+              <b>${L('Langkah 1:', '第1步：')}</b> ${L('Gunakan template resmi agar urutan kolom sesuai.', '请使用官方模板以确保列名匹配。')}
+            </div>
+            <button type="button" id="pu-dl-tpl" class="px-3 py-1.5 rounded-lg bg-white border border-primary-container/40 text-primary-container font-bold flex items-center gap-1 shadow-xs">
+              <span class="material-symbols-outlined text-[16px]">download</span>
+              ${L('Unduh Template (.xlsx)', '下载模板 (.xlsx)')}
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+            <div>
+              <label class="font-bold text-on-surface block mb-1">${L('Langkah 2: Pilih File Excel (.xlsx / .xls / .csv)', '第2步：选择 Excel 文件')}</label>
+              <input id="pu-file" type="file" accept=".xlsx,.xls,.csv"
+                class="w-full p-2 rounded-lg border border-border-crisp bg-bg-canvas text-xs file:mr-2 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:bg-primary-container file:text-white file:font-bold" />
+            </div>
+            <div>
+              <label class="font-bold text-on-surface block mb-1">${L('Jika Data PO + Warna/Size Sudah Ada:', '若 PO + 颜色/尺码已存在：')}</label>
+              <select id="pu-mode" class="w-full h-[42px] px-2.5 rounded-lg border border-border-crisp bg-bg-canvas text-xs font-semibold">
+                <option value="skip">${L('Lewati baris yang sudah ada (Aman)', '跳过已存在行（安全）')}</option>
+                <option value="upsert">${L('Perbarui Qty Order / Harga yang sudah ada', '更新已存在订单数量/单价')}</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="pu-preview" class="hidden flex flex-col gap-2"></div>
+
+          <div class="flex gap-2 pt-1">
+            <button type="button" onclick="Modal.close()" class="flex-1 h-11 rounded-xl border border-border-crisp text-sm font-bold text-text-secondary">${T('cancel')}</button>
+            <button type="button" id="pu-submit" disabled class="flex-1 h-11 rounded-xl bg-inbound-green disabled:opacity-40 text-white text-sm font-bold flex items-center justify-center gap-1.5">
+              <span class="material-symbols-outlined text-[18px]">cloud_upload</span>
+              <span id="pu-submit-txt">${L('Import ke Sistem', '导入系统')}</span>
+            </button>
+          </div>
+        </div>
+      `, 'md:max-w-3xl');
+
+      document.getElementById('pu-dl-tpl').addEventListener('click', () => DocExport.downloadPoTemplate(isOwn));
+
+      const prevEl = document.getElementById('pu-preview');
+      const subBtn = document.getElementById('pu-submit');
+      const subTxt = document.getElementById('pu-submit-txt');
+
+      document.getElementById('pu-file').addEventListener('change', async (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        prevEl.classList.remove('hidden');
+        prevEl.innerHTML = `<div class="p-4 text-center text-xs text-text-secondary">${L('Membaca file Excel...', '正在解析 Excel 文件...')}</div>`;
+        subBtn.disabled = true;
+        try {
+          parsed = await DocExport.parseExcelPoFile(file, isOwn);
+          const showRows = parsed.validRows.slice(0, 50);
+          prevEl.innerHTML = `
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+              <span class="px-2.5 py-1 rounded-full bg-inbound-badge-bg text-inbound-badge-text font-bold">${parsed.validRows.length} ${L('Baris Valid', '有效行')}</span>
+              ${parsed.errors.length ? `<span class="px-2.5 py-1 rounded-full bg-danger-badge-bg text-danger-badge-text font-bold">${parsed.errors.length} ${L('Baris Error', '错误行')}</span>` : ''}
+            </div>
+            ${parsed.errors.length ? `
+              <div class="rounded-lg bg-danger-badge-bg/60 border border-danger-red/30 p-2.5 text-[11px] text-danger-badge-text max-h-28 overflow-y-auto">
+                ${parsed.errors.slice(0, 20).map(err => `<div>• ${Fmt.esc(err)}</div>`).join('')}
+                ${parsed.errors.length > 20 ? `<div>... dan ${parsed.errors.length - 20} error lainnya.</div>` : ''}
+              </div>
+            ` : ''}
+            ${showRows.length ? `
+              <div class="rounded-xl border border-border-crisp overflow-x-auto max-h-56">
+                <table class="w-full text-left border-collapse text-[11px]">
+                  <thead class="sticky top-0 bg-bg-canvas text-text-secondary uppercase border-b border-border-crisp">
+                    <tr>
+                      <th class="py-2 px-2">#</th><th class="py-2 px-2">${T('po_internal')}</th><th class="py-2 px-2">${T('po_buyer')}</th>
+                      <th class="py-2 px-2">${T('brand')}</th><th class="py-2 px-2">${T('warna')}/${T('size')}</th>
+                      <th class="py-2 px-2 text-right">Qty</th><th class="py-2 px-2 text-right">${T('karton')}</th>
+                      ${isOwn ? `<th class="py-2 px-2 text-right">${L('Harga', '单价')}</th>` : ''}
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-border-crisp">
+                    ${showRows.map(r => `
+                      <tr>
+                        <td class="py-1.5 px-2 text-text-secondary">${r._lineNo}</td>
+                        <td class="py-1.5 px-2 font-mono font-bold text-primary-container">${Fmt.esc(r.PO_Internal)}</td>
+                        <td class="py-1.5 px-2 font-mono">${Fmt.esc(r.PO_Buyer)}</td>
+                        <td class="py-1.5 px-2">${Fmt.esc(r.Brand)}${r.Nama_Barang ? ' • ' + Fmt.esc(r.Nama_Barang) : ''}</td>
+                        <td class="py-1.5 px-2">${Fmt.esc(r.Warna)} / <b>${Fmt.esc(r.Size)}</b></td>
+                        <td class="py-1.5 px-2 text-right font-mono font-bold">${Fmt.num(r.Qty_Order)} ${Fmt.esc(r.Satuan)}</td>
+                        <td class="py-1.5 px-2 text-right font-mono">${Fmt.num(r.Kemasan_Order)}</td>
+                        ${isOwn ? `<td class="py-1.5 px-2 text-right font-mono">${Fmt.money(r.Harga, r.Mata_Uang)}</td>` : ''}
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              </div>
+              ${parsed.validRows.length > 50 ? `<div class="text-[11px] text-text-secondary">Menampilkan 50 dari ${parsed.validRows.length} baris valid.</div>` : ''}
+            ` : ''}
+          `;
+          subBtn.disabled = parsed.validRows.length === 0 || parsed.validRows.length > 2000;
+          subTxt.textContent = parsed.validRows.length
+            ? L(`Import ${parsed.validRows.length} Baris ke Sistem`, `导入 ${parsed.validRows.length} 行数据`)
+            : L('Import ke Sistem', '导入系统');
+        } catch (err) {
+          parsed = null;
+          prevEl.innerHTML = `<div class="p-3 rounded-lg bg-danger-badge-bg text-danger-badge-text text-xs font-semibold">${Fmt.esc(err.message || 'Gagal membaca file Excel.')}</div>`;
+        }
+      });
+
+      subBtn.addEventListener('click', async () => {
+        if (!parsed || !parsed.validRows.length) return;
+        subBtn.disabled = true;
+        subTxt.textContent = L('Mengimpor...', '正在导入...');
+        const mode = document.getElementById('pu-mode').value;
+        const cleanItems = parsed.validRows.map(({ _lineNo, ...rest }) => rest);
+        const res = await Api.call('po.import', { items: cleanItems, mode });
+        if (res.success && res.data) {
+          Store.patchAfterWrite({ poOrders: res.data.poOrders });
+          Toast.show(res.message, 'success');
+          Modal.close();
+          renderBody();
+        } else {
+          Toast.show((res && res.message) || L('Gagal mengimpor PO Internal.', '导入内部PO失败。'), 'error');
+          subBtn.disabled = false;
+          subTxt.textContent = L(`Import ${parsed.validRows.length} Baris ke Sistem`, `导入 ${parsed.validRows.length} 行数据`);
+        }
+      });
+    };
+
     const addBtn = document.getElementById('po-btn-add');
     if (addBtn) addBtn.addEventListener('click', () => openPoModal(null));
+    const tplBtn = document.getElementById('po-btn-tpl');
+    if (tplBtn) tplBtn.addEventListener('click', () => DocExport.downloadPoTemplate(isOwn));
+    const upBtn = document.getElementById('po-btn-upload');
+    if (upBtn) upBtn.addEventListener('click', () => openUploadPoModal());
 
     document.getElementById('po-btn-excel').addEventListener('click', () => {
       const data = getFiltered();

@@ -566,6 +566,187 @@ window.DocExport = (function () {
     }
   }
 
+  function downloadPoTemplate(isOwner) {
+    const headers = ['PO_Internal', 'PO_Buyer', 'Brand', 'Nama_Barang', 'Warna', 'Size', 'Qty_Order', 'Kemasan_Order', 'Satuan'];
+    if (isOwner) {
+      headers.push('Harga', 'Mata_Uang');
+    }
+    headers.push('Keterangan');
+
+    const sample1 = ['QH-2609101', 'NA01532931', 'AMERICAN TOURISTER', 'Luggage', 'IVORY', '3 IN 1', 1485, 495, 'Pcs'];
+    const sample2 = ['QH-2609101', 'NA01532931', 'AMERICAN TOURISTER', 'Luggage', 'BLACK', '24 INCH', 500, 125, 'Pcs'];
+    if (isOwner) {
+      sample1.push(150000, 'IDR');
+      sample2.push(185000, 'IDR');
+    }
+    sample1.push('Contoh baris 1 (hapus/ganti sebelum upload)');
+    sample2.push('Contoh baris 2 (hapus/ganti sebelum upload)');
+
+    const sheetAoa = [headers, sample1, sample2];
+
+    if (typeof XLSX !== 'undefined') {
+      const wb = XLSX.utils.book_new();
+      const ws = XLSX.utils.aoa_to_sheet(sheetAoa);
+      ws['!cols'] = headers.map(h => ({ wch: Math.max(14, h.length + 4) }));
+      XLSX.utils.book_append_sheet(wb, ws, 'Template_PO_Internal');
+
+      const guideRows = [
+        ['Kolom', 'Wajib?', 'Keterangan / Contoh'],
+        ['PO_Internal', 'WAJIB', 'Nomor PO Internal produksi, misal: QH-2609101'],
+        ['PO_Buyer', 'WAJIB', 'Nomor PO dari Buyer, misal: NA01532931'],
+        ['Brand', 'WAJIB', 'Nama Brand, misal: AMERICAN TOURISTER'],
+        ['Nama_Barang', 'Opsional', 'Nama item/style barang, misal: Luggage'],
+        ['Warna', 'WAJIB', 'Warna barang, misal: IVORY'],
+        ['Size', 'WAJIB', 'Ukuran barang, misal: 3 IN 1 / M / 24'],
+        ['Qty_Order', 'WAJIB', 'Jumlah order dalam angka (> 0), misal: 1485'],
+        ['Kemasan_Order', 'Opsional', 'Jumlah kemasan karton (>= 0), misal: 495'],
+        ['Satuan', 'Opsional', 'Pcs / Lusin / Set / Karton (default: Pcs)'],
+        ...(isOwner ? [
+          ['Harga', 'Opsional', 'Harga satuan per pcs (angka tanpa Rp/titik), misal: 150000'],
+          ['Mata_Uang', 'Opsional', 'IDR / USD / RMB (default: IDR)']
+        ] : []),
+        ['Keterangan', 'Opsional', 'Catatan tambahan order']
+      ];
+      const wsGuide = XLSX.utils.aoa_to_sheet(guideRows);
+      wsGuide['!cols'] = [{ wch: 18 }, { wch: 12 }, { wch: 52 }];
+      XLSX.utils.book_append_sheet(wb, wsGuide, 'Panduan');
+
+      XLSX.writeFile(wb, 'Template_Upload_PO_Internal_WMS.xlsx');
+      Toast.show('Template Excel PO Internal (.xlsx) berhasil diunduh.', 'success');
+      return;
+    }
+
+    // Fallback CSV jika pustaka XLSX belum termuat
+    const csvLines = sheetAoa.map(row => row.map(v => '"' + String(v).replace(/"/g, '""') + '"').join(','));
+    const blob = new Blob(['\uFEFF' + csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'Template_Upload_PO_Internal_WMS.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+    Toast.show('Template CSV PO Internal berhasil diunduh.', 'success');
+  }
+
+  function parseFlexibleNumber(val) {
+    if (typeof val === 'number') return isFinite(val) ? val : NaN;
+    let s = String(val === undefined || val === null ? '' : val).trim();
+    if (!s) return 0;
+    s = s.replace(/^(RP|IDR|USD|RMB|CNY|\$|¥)\s*/i, '').replace(/\s+/g, '');
+    // Format angka ribuan titik (mis: 1.485 atau 150.000) vs desimal
+    if (/^\d{1,3}(\.\d{3})+$/.test(s)) {
+      s = s.replace(/\./g, '');
+    } else if (/^\d{1,3}(,\d{3})+$/.test(s)) {
+      s = s.replace(/,/g, '');
+    } else {
+      s = s.replace(/,/g, '.');
+    }
+    const n = Number(s);
+    return isFinite(n) ? n : NaN;
+  }
+
+  function mapPoHeaderKey(rawHeader) {
+    const k = String(rawHeader || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (['pointernal', 'internalpo', 'nopo', 'nopointernal'].includes(k)) return 'PO_Internal';
+    if (['pobuyer', 'buyerpo', 'nopobuyer'].includes(k)) return 'PO_Buyer';
+    if (['brand', 'merek', 'merk'].includes(k)) return 'Brand';
+    if (['namabarang', 'barang', 'item', 'style', 'artikel', 'namaitem'].includes(k)) return 'Nama_Barang';
+    if (['warna', 'color', 'colour'].includes(k)) return 'Warna';
+    if (['size', 'ukuran'].includes(k)) return 'Size';
+    if (['qtyorder', 'qty', 'jumlah', 'qtypcs', 'orderqty', 'qtyorderpcs'].includes(k)) return 'Qty_Order';
+    if (['kemasanorder', 'kemasan', 'karton', 'ktn', 'ctn', 'qtykarton'].includes(k)) return 'Kemasan_Order';
+    if (['satuan', 'unit', 'uom'].includes(k)) return 'Satuan';
+    if (['harga', 'hargapcs', 'hargasatuan', 'price', 'unitprice'].includes(k)) return 'Harga';
+    if (['matauang', 'currency', 'curr', 'kurs'].includes(k)) return 'Mata_Uang';
+    if (['keterangan', 'ket', 'catatan', 'note', 'notes'].includes(k)) return 'Keterangan';
+    return null;
+  }
+
+  async function parseExcelPoFile(file, isOwner) {
+    if (!file) throw new Error('Pilih file Excel (.xlsx / .xls / .csv) terlebih dahulu.');
+    if (typeof XLSX === 'undefined') {
+      throw new Error('Pustaka pembaca Excel sedang dimuat, coba sesaat lagi.');
+    }
+    const buf = await file.arrayBuffer();
+    const wb = XLSX.read(buf, { type: 'array' });
+    const firstSheetName = wb.SheetNames[0];
+    if (!firstSheetName) throw new Error('File Excel tidak memiliki worksheet.');
+    const ws = wb.Sheets[firstSheetName];
+    const matrix = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+    if (!matrix || matrix.length < 2) {
+      throw new Error('File Excel kosong atau hanya berisi header.');
+    }
+
+    const headerRow = matrix[0].map(mapPoHeaderKey);
+    const hasCore = ['PO_Internal', 'PO_Buyer', 'Brand', 'Warna', 'Size', 'Qty_Order'].every(req => headerRow.includes(req));
+    if (!hasCore) {
+      throw new Error('Kolom header wajib tidak lengkap. Gunakan Template Excel (PO_Internal, PO_Buyer, Brand, Warna, Size, Qty_Order).');
+    }
+
+    const validRows = [];
+    const errors = [];
+    const seenKeys = {};
+
+    for (let r = 1; r < matrix.length; r++) {
+      const rowArr = matrix[r];
+      if (!rowArr || rowArr.every(c => String(c || '').trim() === '')) continue;
+
+      const obj = { Satuan: 'Pcs', Kemasan_Order: 0, Nama_Barang: '', Keterangan: '' };
+      if (isOwner) {
+        obj.Harga = 0;
+        obj.Mata_Uang = 'IDR';
+      }
+
+      headerRow.forEach((field, idx) => {
+        if (!field) return;
+        if ((field === 'Harga' || field === 'Mata_Uang') && !isOwner) return;
+        const rawVal = rowArr[idx];
+        if (field === 'Qty_Order' || field === 'Kemasan_Order' || field === 'Harga') {
+          obj[field] = parseFlexibleNumber(rawVal);
+        } else {
+          obj[field] = String(rawVal === undefined || rawVal === null ? '' : rawVal).trim();
+        }
+      });
+
+      const lineNo = r + 1;
+      const missing = ['PO_Internal', 'PO_Buyer', 'Brand', 'Warna', 'Size'].filter(f => !obj[f]);
+      if (missing.length) {
+        errors.push(`Baris ${lineNo}: Field wajib kosong (${missing.join(', ')})`);
+        continue;
+      }
+      if (!(obj.Qty_Order > 0) || isNaN(obj.Qty_Order)) {
+        errors.push(`Baris ${lineNo}: Qty_Order harus angka lebih dari 0`);
+        continue;
+      }
+      if (isNaN(obj.Kemasan_Order) || obj.Kemasan_Order < 0) {
+        errors.push(`Baris ${lineNo}: Kemasan_Order tidak valid`);
+        continue;
+      }
+      if (isOwner && (isNaN(obj.Harga) || obj.Harga < 0)) {
+        errors.push(`Baris ${lineNo}: Harga tidak valid`);
+        continue;
+      }
+      if (!obj.Satuan) obj.Satuan = 'Pcs';
+      if (isOwner) obj.Mata_Uang = (obj.Mata_Uang || 'IDR').toUpperCase();
+
+      const dupKey = [obj.PO_Internal, obj.PO_Buyer, obj.Brand, obj.Warna, obj.Size]
+        .map(x => String(x || '').trim().toUpperCase()).join('||');
+      if (seenKeys[dupKey]) {
+        errors.push(`Baris ${lineNo}: Duplikat dengan baris ${seenKeys[dupKey]} di file Excel (${obj.PO_Internal} • ${obj.Warna}/${obj.Size})`);
+        continue;
+      }
+      seenKeys[dupKey] = lineNo;
+      obj._lineNo = lineNo;
+      validRows.push(obj);
+    }
+
+    return {
+      validRows,
+      errors,
+      totalRows: validRows.length + errors.length
+    };
+  }
+
   return {
     exportExcel,
     exportPdfTable,
@@ -577,6 +758,8 @@ window.DocExport = (function () {
     exportAllKartuStokPdf,
     exportAllKartuStokExcel,
     terbitkanDokumenStoResmi,
-    terbitkanDokumenBarcodeResmi
+    terbitkanDokumenBarcodeResmi,
+    downloadPoTemplate,
+    parseExcelPoFile
   };
 })();
