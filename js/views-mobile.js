@@ -351,9 +351,14 @@ window.ViewsMobile = (function () {
             <span>${L('LAPORAN BARANG KELUAR', '出库报表')}</span>
           </button>
           <button type="button" data-go="kartu-stok"
-            class="touch-btn sm:col-span-2 w-full h-[54px] bg-surface-white rounded-xl shadow-sm border border-primary-container/30 px-4 flex items-center justify-center gap-2 text-primary-container text-sm font-bold active:scale-[0.98] transition-transform">
+            class="touch-btn w-full h-[54px] bg-surface-white rounded-xl shadow-sm border border-primary-container/30 px-4 flex items-center justify-center gap-2 text-primary-container text-sm font-bold active:scale-[0.98] transition-transform">
             <span class="material-symbols-outlined text-primary-container text-[20px]">article</span>
             <span>${L('UNDUH KARTU STOK LOKATOR', '下载库位库存卡')}</span>
+          </button>
+          <button type="button" data-go="po-internal"
+            class="touch-btn w-full h-[54px] bg-surface-white rounded-xl shadow-sm border border-inbound-green/40 px-4 flex items-center justify-center gap-2 text-inbound-green text-sm font-bold active:scale-[0.98] transition-transform">
+            <span class="material-symbols-outlined text-inbound-green text-[20px]">receipt_long</span>
+            <span>${L('PO INTERNAL & MONITORING', '内部PO订单与监控')}</span>
           </button>
         </div>
 
@@ -964,9 +969,11 @@ window.ViewsMobile = (function () {
     const locs = Store.getActiveLocators();
     const defLoc = params.lokator || (locs[0] && locs[0].Kode_Lokator) || 'A1';
     const suggestions = Store.getAutocompleteItems();
+    const openPos = Store.getOpenPoOrders();
+    const preselectedPoId = params.idPo || '';
 
     const html = `
-      <div class="flex flex-col gap-4">
+      <div class="flex flex-col gap-4 pb-24">
         <div class="flex items-center justify-between bg-surface-white rounded-xl p-3.5 border border-border-crisp shadow-sm">
           <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-inbound-badge-bg text-inbound-badge-text text-xs font-bold">
             <span class="w-2 h-2 rounded-full bg-inbound-green"></span>
@@ -976,6 +983,26 @@ window.ViewsMobile = (function () {
         </div>
 
         <form id="form-masuk" class="flex flex-col gap-4" novalidate>
+          <!-- Hubungkan dengan PO Internal (Order Buyer) -->
+          <section class="bg-surface-white rounded-xl p-4 border border-primary-container/30 shadow-sm flex flex-col gap-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <h2 class="text-sm font-bold text-on-surface flex items-center gap-1.5">
+                <span class="material-symbols-outlined text-primary-container text-[18px]">receipt_long</span>
+                ${L('Hubungkan ke PO Internal (Order Buyer)', '关联内部PO订单')}
+              </h2>
+              <span class="text-[11px] font-semibold text-primary-container">${openPos.length} ${L('Order Aktif', '活跃订单')}</span>
+            </div>
+            <select id="in-po-select" class="w-full h-12 px-3 rounded-lg bg-bg-canvas border border-border-crisp text-xs font-mono font-semibold focus:outline-none focus:ring-2 focus:ring-primary-container">
+              <option value="">${L('-- Pilih PO Internal (Opsional / Isi Otomatis) --', '-- 选择内部PO订单（可选 / 自动填充）--')}</option>
+              ${openPos.map(p => {
+                const sisa = Math.max(0, Number(p.Qty_Order || 0) - Number(p.Qty_Masuk || 0));
+                const label = `${p.PO_Internal} • ${p.PO_Buyer} • ${p.Brand}${p.Nama_Barang ? ' (' + p.Nama_Barang + ')' : ''} • ${p.Warna}/${p.Size} • ${L('Sisa', '剩余')}: ${Fmt.num(sisa)} pcs`;
+                return `<option value="${Fmt.esc(p.ID_PO)}" ${p.ID_PO === preselectedPoId ? 'selected' : ''}>${Fmt.esc(label)}</option>`;
+              }).join('')}
+            </select>
+            <div id="in-po-progress" class="hidden rounded-lg bg-primary-fixed/50 border border-primary-fixed-dim p-3 text-xs flex flex-col gap-1"></div>
+          </section>
+
           <!-- Lokasi Tujuan & Tanggal Masuk -->
           <section class="bg-surface-white rounded-xl p-4 border border-border-crisp shadow-sm flex flex-col gap-3">
             <h2 class="text-sm font-bold text-on-surface flex items-center gap-1.5">
@@ -1098,6 +1125,67 @@ window.ViewsMobile = (function () {
       });
     });
 
+    // Integrasi PO Internal: auto-fill & pratinjau pengurangan qty PO
+    const poSel = document.getElementById('in-po-select');
+    const poProgBox = document.getElementById('in-po-progress');
+    let selectedPoObj = null;
+
+    const updatePoProgressBox = () => {
+      if (!selectedPoObj) {
+        poProgBox.classList.add('hidden');
+        poProgBox.innerHTML = '';
+        return;
+      }
+      const ord = Number(selectedPoObj.Qty_Order || 0);
+      const msk = Number(selectedPoObj.Qty_Masuk || 0);
+      const sisa = Math.max(0, ord - msk);
+      const inpQty = Math.max(0, Number(document.getElementById('in-qty').value || 0));
+      const afterSisa = Math.max(0, sisa - inpQty);
+      const overQty = inpQty > sisa ? (inpQty - sisa) : 0;
+
+      poProgBox.classList.remove('hidden');
+      poProgBox.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="font-bold text-on-primary-fixed">${Fmt.esc(selectedPoObj.PO_Internal)} • ${Fmt.esc(selectedPoObj.Brand)} (${Fmt.esc(selectedPoObj.Warna)}/${Fmt.esc(selectedPoObj.Size)})</span>
+          <span class="px-2 py-0.5 rounded-full bg-white text-primary-container font-mono font-bold">${Fmt.esc(selectedPoObj.Status || 'OPEN')}</span>
+        </div>
+        <div class="grid grid-cols-3 gap-2 pt-1 font-mono tabular-nums">
+          <div><span class="text-text-secondary block text-[10px]">${L('Qty Order', '订单数量')}</span><b>${Fmt.num(ord)} pcs</b></div>
+          <div><span class="text-text-secondary block text-[10px]">${L('Sudah Masuk', '已入库')}</span><b class="text-inbound-green">${Fmt.num(msk)} pcs</b></div>
+          <div><span class="text-text-secondary block text-[10px]">${L('Sisa Belum Selesai', '未完成剩余')}</span><b class="text-outbound-orange">${Fmt.num(sisa)} pcs</b></div>
+        </div>
+        ${inpQty > 0 ? `
+          <div class="pt-1 border-t border-primary-fixed-dim text-[11px] font-semibold ${overQty > 0 ? 'text-sto-amber' : 'text-inbound-badge-text'}">
+            ${overQty > 0
+              ? L(`Perhatian: Qty masuk melebihi sisa order (+${Fmt.num(overQty)} pcs). Sisa PO akan menjadi 0 pcs.`, `注意：入库数量超出剩余订单 (+${Fmt.num(overQty)} 件)。PO 剩余将变为 0 件。`)
+              : L(`Setelah simpan, sisa PO belum selesai: ${Fmt.num(afterSisa)} pcs`, `保存后，PO 剩余未完成：${Fmt.num(afterSisa)} 件`)}
+          </div>
+        ` : ''}
+      `;
+    };
+
+    const applySelectedPo = (idPo, fillQtyIfEmpty) => {
+      selectedPoObj = openPos.find(p => p.ID_PO === idPo) || null;
+      if (selectedPoObj) {
+        if (selectedPoObj.Nama_Barang) document.getElementById('in-nama').value = selectedPoObj.Nama_Barang;
+        document.getElementById('in-brand').value = selectedPoObj.Brand || '';
+        document.getElementById('in-pob').value = selectedPoObj.PO_Buyer || '';
+        document.getElementById('in-poi').value = selectedPoObj.PO_Internal || '';
+        document.getElementById('in-warna').value = selectedPoObj.Warna || '';
+        document.getElementById('in-size').value = selectedPoObj.Size || '';
+        document.getElementById('in-satuan').value = selectedPoObj.Satuan || 'Pcs';
+        const sisa = Math.max(0, Number(selectedPoObj.Qty_Order || 0) - Number(selectedPoObj.Qty_Masuk || 0));
+        if (fillQtyIfEmpty && !document.getElementById('in-qty').value && sisa > 0) {
+          document.getElementById('in-qty').value = sisa;
+        }
+      }
+      updatePoProgressBox();
+    };
+
+    poSel.addEventListener('change', (e) => applySelectedPo(e.target.value, false));
+    document.getElementById('in-qty').addEventListener('input', updatePoProgressBox);
+    if (preselectedPoId) applySelectedPo(preselectedPoId, true);
+
     // Autocomplete Nama Barang
     const namaInp = document.getElementById('in-nama');
     const acBox = document.getElementById('in-ac-list');
@@ -1145,6 +1233,7 @@ window.ViewsMobile = (function () {
     document.getElementById('form-masuk').addEventListener('submit', async (e) => {
       e.preventDefault();
       const payload = {
+        ID_PO: poSel ? poSel.value : '',
         Tanggal_Masuk: document.getElementById('in-tgl').value || Fmt.todayYmd(),
         Lokator: document.getElementById('in-lokator').value,
         Nama_Barang: document.getElementById('in-nama').value.trim(),

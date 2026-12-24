@@ -53,6 +53,7 @@ window.App = (function () {
       case 'riwayat': ViewsDesktop.renderLaporan('riwayat', Boolean(_currentParams && _currentParams._preserveTab)); break;
       case 'laporan-keluar': ViewsDesktop.renderLaporanKeluar(_currentParams); break;
       case 'kartu-stok': ViewsDesktop.renderKartuStok(_currentParams); break;
+      case 'po-internal': ViewsDesktop.renderPoInternal(_currentParams); break;
       case 'master-lokator': ViewsDesktop.renderMasterLokator(); break;
       case 'master-buyer': ViewsDesktop.renderMasterBuyer(); break;
       case 'manajemen-user': ViewsDesktop.renderManajemenUser(_currentParams); break;
@@ -74,6 +75,7 @@ window.App = (function () {
     const topLog = s.logs && s.logs[0] ? (s.logs[0].ID_Transaksi + ':' + s.logs[0].Timestamp) : '';
     const topSto = s.stoDocs && s.stoDocs[0] ? (s.stoDocs[0].ID_STO + ':' + s.stoDocs[0].Status) : '';
     const totQty = (s.stock || []).reduce((a, b) => a + Number(b.Qty_Pcs || 0), 0);
+    const poInQty = (s.poOrders || []).reduce((a, b) => a + Number(b.Qty_Masuk || 0) + Number(b.Qty_Order || 0), 0);
     return [
       (s.stock || []).length,
       totQty,
@@ -83,6 +85,8 @@ window.App = (function () {
       topSto,
       (s.locators || []).length,
       (s.buyers || []).length,
+      (s.poOrders || []).length,
+      poInQty,
       (s.users || []).length
     ].join('|');
   }
@@ -106,7 +110,7 @@ window.App = (function () {
         if (changed || showToast) {
           if (_currentRoute === 'scan') {
             ViewsMobile.refreshScanResult();
-          } else if (['laporan', 'riwayat', 'laporan-keluar', 'kartu-stok', 'perbaikan-data'].includes(_currentRoute)) {
+          } else if (['laporan', 'riwayat', 'laporan-keluar', 'kartu-stok', 'perbaikan-data', 'po-internal'].includes(_currentRoute)) {
             if (!modalOpen && ViewsDesktop.refreshActiveView) ViewsDesktop.refreshActiveView();
           } else if (!modalOpen && !userTyping && ['beranda', 'dashboard', 'approval-sto', 'master-lokator', 'master-buyer', 'manajemen-user'].includes(_currentRoute)) {
             go(_currentRoute, _currentParams);

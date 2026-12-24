@@ -18,6 +18,7 @@ window.ViewsDesktop = (function () {
   const _keluarFilters = { q: '', buyer: '', lokator: '', brand: '', poBuyer: '', poInternal: '', from: '', to: '' };
   const _kartuState = { lokator: '', locSearch: '', onlyActiveLocs: false, q: '', from: '', to: '', newestFirst: false, fullLogs: null };
   const _perbaikanState = { tab: 'stok', search: '', filterLok: '' };
+  const _poState = { q: '', brand: '', poInternal: '', status: '' };
 
   function wrapDesktopShell(activeRoute, pageTitle, contentHtml) {
     _activeRefreshFn = null;
@@ -71,6 +72,7 @@ window.ViewsDesktop = (function () {
             ${navBtn('laporan', 'assignment', T('nav_laporan_short'))}
             ${navBtn('laporan-keluar', 'local_shipping', T('nav_laporan_keluar'))}
             ${navBtn('kartu-stok', 'article', T('nav_kartu_stok'))}
+            ${navBtn('po-internal', 'receipt_long', T('nav_po_internal'))}
             ${isMgr ? `<div class="pt-2 pb-1 px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400">${L('Master Data', '主数据管理')}</div>` : ''}
             ${isMgr ? navBtn('master-lokator', 'qr_code_2', T('nav_master_lokator')) : ''}
             ${isMgr ? navBtn('master-buyer', 'storefront', T('nav_master_buyer')) : ''}
@@ -2990,6 +2992,664 @@ window.ViewsDesktop = (function () {
     document.getElementById('btn-add-buyer').addEventListener('click', () => openBuyerModal(null));
   }
 
+  // --------------------------------------------------------------------------
+  // 16. PO INTERNAL & DASHBOARD MONITORING ORDER BUYER (HARGA OWNER ONLY)
+  // --------------------------------------------------------------------------
+  function renderPoInternal() {
+    const isOwn = Store.isOwner();
+    const isMgr = Store.isManagerOrOwner();
+    const filters = _poState;
+
+    const allOrders = () => Store.state.poOrders || [];
+    const brands = Store.getDistinctField(allOrders(), 'Brand');
+    const poInts = Store.getDistinctField(allOrders(), 'PO_Internal');
+
+    const html = `
+      <div class="flex flex-col gap-5">
+        <div class="flex flex-wrap items-center justify-between gap-3 bg-surface-white p-4 rounded-xl border border-border-crisp shadow-sm">
+          <div>
+            <span class="font-mono text-xs text-primary-container font-bold uppercase tracking-wider">${L('Monitoring Order Buyer & Produksi', '买家订单与生产入库监控')}</span>
+            <h2 class="text-xl font-bold text-on-surface">${T('nav_po_internal')} &amp; ${L('Dashboard Monitoring', '监控仪表盘')}</h2>
+            <p class="text-xs text-text-secondary">${L('Input Qty Order per PO Internal. Saat Admin input Barang Masuk dari produksi, sisa Qty belum selesai otomatis berkurang.', '录入内部PO订单数量。仓库管理员录入生产入库后，未完成剩余数量将自动扣减。')}</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="po-btn-excel" class="px-3 py-2 rounded-lg bg-white border border-inbound-green/40 text-inbound-green hover:bg-inbound-badge-bg text-xs font-bold flex items-center gap-1.5 shadow-sm">
+              <span class="material-symbols-outlined text-[17px]">table_view</span>
+              ${T('export_excel')}
+            </button>
+            <button type="button" id="po-btn-pdf" class="px-3 py-2 rounded-lg bg-white border border-danger-red/40 text-danger-red hover:bg-danger-badge-bg text-xs font-bold flex items-center gap-1.5 shadow-sm">
+              <span class="material-symbols-outlined text-[17px]">picture_as_pdf</span>
+              ${T('export_pdf')}
+            </button>
+            ${isMgr ? `
+              <button type="button" id="po-btn-add" class="px-4 py-2 rounded-lg bg-primary-container hover:bg-primary-hover text-white text-xs font-bold flex items-center gap-1.5 shadow-sm">
+                <span class="material-symbols-outlined text-[18px]">add</span>
+                ${L('Input PO Internal', '录入内部PO')}
+              </button>
+            ` : ''}
+          </div>
+        </div>
+
+        <!-- Dashboard KPI Monitoring PO -->
+        <div id="po-kpi-wrap" class="flex flex-col gap-3"></div>
+
+        <!-- Ringkasan per PO Internal -->
+        <div id="po-group-wrap" class="bg-surface-white rounded-xl border border-border-crisp shadow-sm overflow-hidden"></div>
+
+        <!-- Filter & Detail Tabel Varian -->
+        <div class="bg-surface-white rounded-xl p-4 border border-border-crisp shadow-sm flex flex-col gap-3">
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 text-xs">
+            <div class="sm:col-span-5 relative">
+              <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary text-[18px]">search</span>
+              <input id="po-search" type="text" value="${Fmt.esc(filters.q)}" placeholder="${L('Cari PO Internal, PO Buyer, Brand, Barang, Warna, Size...', '搜索内部PO、买家PO、品牌、品名、颜色、尺码...')}"
+                class="w-full h-10 pl-9 pr-3 rounded-lg bg-bg-canvas border border-border-crisp text-sm focus:outline-none focus:ring-2 focus:ring-primary-container" />
+            </div>
+            <div class="sm:col-span-2">
+              <select id="po-f-brand" class="w-full h-10 px-2 rounded-lg bg-bg-canvas border border-border-crisp font-semibold">
+                <option value="">${T('brand')}: ${T('all')}</option>
+                ${brands.map(x => `<option value="${Fmt.esc(x)}" ${filters.brand === x ? 'selected' : ''}>${Fmt.esc(x)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="sm:col-span-2">
+              <select id="po-f-poi" class="w-full h-10 px-2 rounded-lg bg-bg-canvas border border-border-crisp font-semibold font-mono">
+                <option value="">${T('po_internal')}: ${T('all')}</option>
+                ${poInts.map(x => `<option value="${Fmt.esc(x)}" ${filters.poInternal === x ? 'selected' : ''}>${Fmt.esc(x)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="sm:col-span-2">
+              <select id="po-f-status" class="w-full h-10 px-2 rounded-lg bg-bg-canvas border border-border-crisp font-semibold">
+                <option value="">Status: ${T('all')}</option>
+                <option value="OPEN" ${filters.status === 'OPEN' ? 'selected' : ''}>OPEN</option>
+                <option value="SEBAGIAN" ${filters.status === 'SEBAGIAN' ? 'selected' : ''}>SEBAGIAN</option>
+                <option value="SELESAI" ${filters.status === 'SELESAI' ? 'selected' : ''}>SELESAI</option>
+                <option value="DITUTUP" ${filters.status === 'DITUTUP' ? 'selected' : ''}>DITUTUP</option>
+              </select>
+            </div>
+            <div class="sm:col-span-1">
+              <button type="button" id="po-f-reset" class="w-full h-10 rounded-lg text-primary-container font-bold hover:bg-primary-fixed/40">${L('Reset', '重置')}</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="po-table-wrap" class="bg-surface-white rounded-xl border border-border-crisp shadow-sm overflow-hidden"></div>
+      </div>
+    `;
+
+    wrapDesktopShell('po-internal', T('nav_po_internal'), html);
+
+    const statusBadge = (st) => {
+      const s = String(st || 'OPEN').toUpperCase();
+      if (s === 'SELESAI') return `<span class="px-2 py-0.5 rounded-full bg-inbound-badge-bg text-inbound-badge-text text-[11px] font-bold">SELESAI</span>`;
+      if (s === 'SEBAGIAN') return `<span class="px-2 py-0.5 rounded-full bg-sto-badge-bg text-sto-badge-text text-[11px] font-bold">SEBAGIAN</span>`;
+      if (s === 'DITUTUP') return `<span class="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[11px] font-bold">DITUTUP</span>`;
+      return `<span class="px-2 py-0.5 rounded-full bg-primary-fixed text-primary-container text-[11px] font-bold">OPEN</span>`;
+    };
+
+    const getFiltered = () => {
+      const q = filters.q.toLowerCase();
+      return allOrders().filter(p => {
+        if (filters.brand && p.Brand !== filters.brand) return false;
+        if (filters.poInternal && p.PO_Internal !== filters.poInternal) return false;
+        if (filters.status && String(p.Status || 'OPEN').toUpperCase() !== filters.status) return false;
+        if (q && ![p.ID_PO, p.PO_Internal, p.PO_Buyer, p.Brand, p.Nama_Barang, p.Warna, p.Size, p.Keterangan].join(' ').toLowerCase().includes(q)) return false;
+        return true;
+      });
+    };
+
+    const openPoModal = (existing) => {
+      const isEdit = Boolean(existing);
+      let rows = isEdit ? [{
+        Warna: existing.Warna || '',
+        Size: existing.Size || '',
+        Qty_Order: Number(existing.Qty_Order || 0),
+        Kemasan_Order: Number(existing.Kemasan_Order || 0),
+        Harga: isOwn ? Number(existing.Harga || 0) : '',
+        Mata_Uang: isOwn ? (existing.Mata_Uang || 'IDR') : 'IDR'
+      }] : [{ Warna: '', Size: '', Qty_Order: '', Kemasan_Order: 0, Harga: '', Mata_Uang: 'IDR' }];
+
+      Modal.open(`
+        <div class="p-4 border-b border-border-crisp flex items-center justify-between">
+          <div>
+            <span class="text-[11px] font-mono font-bold text-primary-container uppercase">${isEdit ? Fmt.esc(existing.ID_PO) : L('ORDER BARU', '新订单')}</span>
+            <h3 class="font-bold text-base text-on-surface">${isEdit ? L('Edit Baris PO Internal', '编辑内部PO明细') : L('Input PO Internal (Order Buyer)', '录入内部PO（买家订单）')}</h3>
+          </div>
+          <button type="button" onclick="Modal.close()" class="w-8 h-8 rounded-full hover:bg-bg-canvas flex items-center justify-center"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <form id="po-modal-form" class="p-4 flex flex-col gap-3 overflow-y-auto">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div><label class="text-xs font-semibold block mb-1">${T('po_internal')} *</label><input id="pm-poi" required value="${Fmt.esc((existing && existing.PO_Internal) || '')}" placeholder="INT-2026-01" class="w-full h-10 px-3 rounded-lg border border-border-crisp bg-bg-canvas font-mono text-xs" /></div>
+            <div><label class="text-xs font-semibold block mb-1">${T('po_buyer')} *</label><input id="pm-pob" required value="${Fmt.esc((existing && existing.PO_Buyer) || '')}" placeholder="PO-BYR-001" class="w-full h-10 px-3 rounded-lg border border-border-crisp bg-bg-canvas font-mono text-xs" /></div>
+            <div><label class="text-xs font-semibold block mb-1">${T('brand')} *</label><input id="pm-brand" required value="${Fmt.esc((existing && existing.Brand) || '')}" placeholder="Contoh: Saudigo / ZARA" class="w-full h-10 px-3 rounded-lg border border-border-crisp bg-bg-canvas text-sm" /></div>
+            <div><label class="text-xs font-semibold block mb-1">${T('nama_barang')} (${L('Opsional', '可选')})</label><input id="pm-nama" value="${Fmt.esc((existing && existing.Nama_Barang) || '')}" placeholder="Contoh: Luggage / Kemeja" class="w-full h-10 px-3 rounded-lg border border-border-crisp bg-bg-canvas text-sm" /></div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div>
+              <label class="text-xs font-semibold block mb-1">${T('satuan')}</label>
+              <select id="pm-sat" class="w-full h-10 px-2 rounded-lg border border-border-crisp bg-bg-canvas text-sm font-semibold">
+                ${['Pcs', 'Lusin', 'Set', 'Karton'].map(u => `<option value="${u}" ${u === ((existing && existing.Satuan) || 'Pcs') ? 'selected' : ''}>${u}</option>`).join('')}
+              </select>
+            </div>
+            ${isOwn ? `
+              <div>
+                <label class="text-xs font-semibold block mb-1">${L('Mata Uang Harga', '货币')}</label>
+                <select id="pm-cur" class="w-full h-10 px-2 rounded-lg border border-border-crisp bg-bg-canvas text-sm font-semibold">
+                  ${['IDR', 'USD', 'RMB'].map(c => `<option value="${c}" ${c === ((existing && existing.Mata_Uang) || 'IDR') ? 'selected' : ''}>${c}</option>`).join('')}
+                </select>
+              </div>
+            ` : ''}
+            <div class="${isOwn ? '' : 'sm:col-span-2'}">
+              <label class="text-xs font-semibold block mb-1">${T('keterangan')}</label>
+              <input id="pm-ket" value="${Fmt.esc((existing && existing.Keterangan) || '')}" placeholder="Catatan order..." class="w-full h-10 px-3 rounded-lg border border-border-crisp bg-bg-canvas text-sm" />
+            </div>
+          </div>
+
+          <div class="border-t border-border-crisp pt-2 flex flex-col gap-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-on-surface uppercase tracking-wider">${L('Rincian Warna, Size, Qty Order & Kemasan', '颜色、尺码、订单数量与箱数明细')}</span>
+              ${!isEdit ? `
+                <button type="button" id="pm-add-row" class="px-2.5 py-1 rounded-lg bg-primary-fixed text-primary-container text-xs font-bold flex items-center gap-1">
+                  <span class="material-symbols-outlined text-[15px]">add</span>
+                  ${L('Tambah Varian', '添加规格')}
+                </button>
+              ` : ''}
+            </div>
+            <div id="pm-rows-wrap" class="flex flex-col gap-2 max-h-60 overflow-y-auto pr-0.5"></div>
+          </div>
+
+          <div class="flex gap-2 pt-2">
+            <button type="button" onclick="Modal.close()" class="flex-1 h-11 rounded-xl border border-border-crisp text-sm font-bold text-text-secondary">${T('cancel')}</button>
+            <button type="submit" id="pm-submit" class="flex-1 h-11 rounded-xl bg-primary-container text-white text-sm font-bold">${L('Simpan PO Internal', '保存内部PO')}</button>
+          </div>
+        </form>
+      `, 'md:max-w-2xl');
+
+      const syncRowsFromDom = () => {
+        const cards = document.querySelectorAll('[data-pm-row]');
+        cards.forEach((el, idx) => {
+          if (!rows[idx]) return;
+          rows[idx].Warna = el.querySelector('.pm-warna').value;
+          rows[idx].Size = el.querySelector('.pm-size').value;
+          rows[idx].Qty_Order = el.querySelector('.pm-qty').value;
+          rows[idx].Kemasan_Order = el.querySelector('.pm-ktn').value;
+          const hEl = el.querySelector('.pm-harga');
+          if (hEl) rows[idx].Harga = hEl.value;
+        });
+      };
+
+      const renderVariantRows = () => {
+        const box = document.getElementById('pm-rows-wrap');
+        box.innerHTML = rows.map((r, idx) => `
+          <div data-pm-row="${idx}" class="p-2.5 rounded-xl bg-bg-canvas border border-border-crisp grid grid-cols-12 gap-2 items-end">
+            <div class="col-span-6 sm:col-span-3">
+              <label class="text-[11px] font-semibold block mb-0.5">${T('warna')} *</label>
+              <input required value="${Fmt.esc(r.Warna)}" placeholder="Black" class="pm-warna w-full h-9 px-2 rounded-lg border border-border-crisp bg-white text-xs" />
+            </div>
+            <div class="col-span-6 sm:col-span-2">
+              <label class="text-[11px] font-semibold block mb-0.5">${T('size')} *</label>
+              <input required value="${Fmt.esc(r.Size)}" placeholder="M / 20" class="pm-size w-full h-9 px-2 rounded-lg border border-border-crisp bg-white text-xs" />
+            </div>
+            <div class="col-span-6 sm:col-span-2">
+              <label class="text-[11px] font-semibold block mb-0.5">Qty Order *</label>
+              <input type="number" min="1" required value="${Fmt.esc(r.Qty_Order)}" placeholder="100" class="pm-qty w-full h-9 px-2 rounded-lg border border-border-crisp bg-white font-mono text-xs font-bold text-center" />
+            </div>
+            <div class="col-span-6 sm:col-span-2">
+              <label class="text-[11px] font-semibold block mb-0.5">${T('karton')}</label>
+              <input type="number" min="0" value="${Fmt.esc(r.Kemasan_Order)}" placeholder="0" class="pm-ktn w-full h-9 px-2 rounded-lg border border-border-crisp bg-white font-mono text-xs font-bold text-center" />
+            </div>
+            ${isOwn ? `
+              <div class="${!isEdit && rows.length > 1 ? 'col-span-10 sm:col-span-2' : 'col-span-12 sm:col-span-3'}">
+                <label class="text-[11px] font-semibold block mb-0.5">${L('Harga/pcs', '单价')}</label>
+                <input type="number" min="0" step="any" value="${Fmt.esc(r.Harga)}" placeholder="0" class="pm-harga w-full h-9 px-2 rounded-lg border border-border-crisp bg-white font-mono text-xs font-bold text-right" />
+              </div>
+            ` : ''}
+            ${!isEdit && rows.length > 1 ? `
+              <div class="col-span-2 sm:col-span-1 flex justify-end">
+                <button type="button" data-pm-del="${idx}" class="w-9 h-9 rounded-lg bg-danger-badge-bg text-danger-red flex items-center justify-center">
+                  <span class="material-symbols-outlined text-[17px]">delete</span>
+                </button>
+              </div>
+            ` : ''}
+          </div>
+        `).join('');
+
+        box.querySelectorAll('[data-pm-del]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            syncRowsFromDom();
+            rows.splice(Number(btn.getAttribute('data-pm-del')), 1);
+            renderVariantRows();
+          });
+        });
+      };
+
+      renderVariantRows();
+
+      const addRowBtn = document.getElementById('pm-add-row');
+      if (addRowBtn) {
+        addRowBtn.addEventListener('click', () => {
+          syncRowsFromDom();
+          const prev = rows[rows.length - 1] || {};
+          rows.push({
+            Warna: prev.Warna || '',
+            Size: '',
+            Qty_Order: '',
+            Kemasan_Order: 0,
+            Harga: isOwn ? (prev.Harga || '') : '',
+            Mata_Uang: 'IDR'
+          });
+          renderVariantRows();
+        });
+      }
+
+      document.getElementById('po-modal-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        syncRowsFromDom();
+        const poi = document.getElementById('pm-poi').value.trim();
+        const pob = document.getElementById('pm-pob').value.trim();
+        const brand = document.getElementById('pm-brand').value.trim();
+        const nama = document.getElementById('pm-nama').value.trim();
+        const sat = document.getElementById('pm-sat').value;
+        const ket = document.getElementById('pm-ket').value.trim();
+        const curEl = document.getElementById('pm-cur');
+        const cur = curEl ? curEl.value : 'IDR';
+
+        const payloadItems = rows.map(r => {
+          const obj = {
+            ID_PO: isEdit ? existing.ID_PO : '',
+            PO_Internal: poi,
+            PO_Buyer: pob,
+            Brand: brand,
+            Nama_Barang: nama,
+            Satuan: sat,
+            Keterangan: ket,
+            Warna: String(r.Warna || '').trim(),
+            Size: String(r.Size || '').trim(),
+            Qty_Order: Number(r.Qty_Order || 0),
+            Kemasan_Order: Number(r.Kemasan_Order || 0)
+          };
+          if (isOwn) {
+            obj.Harga = Number(r.Harga || 0);
+            obj.Mata_Uang = cur;
+          }
+          return obj;
+        });
+
+        const btn = document.getElementById('pm-submit');
+        btn.disabled = true;
+        btn.textContent = T('saving');
+        const res = await Api.call('po.save', isEdit ? payloadItems[0] : { items: payloadItems });
+        if (res.success) {
+          Store.patchAfterWrite({ poOrders: res.data });
+          Toast.show(res.message, 'success');
+          Modal.close();
+          renderBody();
+        } else {
+          Toast.show(res.message || L('Gagal menyimpan PO Internal.', '保存内部PO失败。'), 'error');
+          btn.disabled = false;
+          btn.textContent = L('Simpan PO Internal', '保存内部PO');
+        }
+      });
+    };
+
+    const renderBody = () => {
+      const filtered = getFiltered();
+      const kpiWrap = document.getElementById('po-kpi-wrap');
+      const grpWrap = document.getElementById('po-group-wrap');
+      const tblWrap = document.getElementById('po-table-wrap');
+      if (!kpiWrap || !grpWrap || !tblWrap) return;
+
+      const stats = Store.getPoDashboardStats(filtered);
+      const pctDone = stats.totalOrderPcs > 0
+        ? Math.min(100, Math.round((stats.totalMasukPcs / stats.totalOrderPcs) * 100))
+        : 0;
+
+      const curKeys = Object.keys(stats.byCurrency || {});
+      const renderCurSum = (field) => {
+        if (!curKeys.length) return Fmt.money(0, 'IDR');
+        return curKeys.map(c => Fmt.money(stats.byCurrency[c][field] || 0, c)).join(' + ');
+      };
+
+      kpiWrap.innerHTML = `
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div class="bg-surface-white rounded-xl p-4 border border-border-crisp shadow-sm">
+            <div class="text-[11px] font-bold uppercase text-text-secondary">${L('Jumlah PO Internal', '内部PO数量')}</div>
+            <div class="font-mono text-2xl font-bold text-primary-container mt-1 tabular-nums">${Fmt.num(stats.uniquePoCount)} <span class="text-xs font-semibold text-text-secondary">PO</span></div>
+            <div class="text-[11px] text-text-secondary mt-1">${Fmt.num(stats.rowCount)} ${L('baris varian warna/size', '个颜色/尺码明细')}</div>
+          </div>
+          <div class="bg-surface-white rounded-xl p-4 border border-border-crisp shadow-sm">
+            <div class="text-[11px] font-bold uppercase text-text-secondary">${L('Total Qty Order', '总订单数量')}</div>
+            <div class="font-mono text-2xl font-bold text-on-surface mt-1 tabular-nums">${Fmt.num(stats.totalOrderPcs)} <span class="text-xs font-normal text-text-secondary">pcs</span></div>
+            <div class="text-[11px] font-mono text-text-secondary mt-1">${Fmt.num(stats.totalOrderKtn)} ${L('karton', '箱')}</div>
+          </div>
+          <div class="bg-surface-white rounded-xl p-4 border border-border-crisp shadow-sm">
+            <div class="text-[11px] font-bold uppercase text-text-secondary">${L('Sudah Masuk Gudang', '已入库数量')}</div>
+            <div class="font-mono text-2xl font-bold text-inbound-green mt-1 tabular-nums">${Fmt.num(stats.totalMasukPcs)} <span class="text-xs font-normal text-text-secondary">pcs</span></div>
+            <div class="mt-1.5 flex items-center gap-2">
+              <div class="flex-1 h-2 rounded-full bg-surface-container-low overflow-hidden"><div class="h-full bg-inbound-green" style="width:${pctDone}%"></div></div>
+              <span class="font-mono text-[11px] font-bold text-inbound-green">${pctDone}%</span>
+            </div>
+          </div>
+          <div class="bg-surface-white rounded-xl p-4 border border-border-crisp shadow-sm">
+            <div class="text-[11px] font-bold uppercase text-text-secondary">${L('Belum Selesai (Sisa)', '未完成（剩余）')}</div>
+            <div class="font-mono text-2xl font-bold text-outbound-orange mt-1 tabular-nums">${Fmt.num(stats.totalSisaPcs)} <span class="text-xs font-normal text-text-secondary">pcs</span></div>
+            <div class="text-[11px] font-mono text-text-secondary mt-1">${Fmt.num(stats.totalSisaKtn)} ${L('karton sisa', '剩余箱数')}</div>
+          </div>
+        </div>
+        ${isOwn ? `
+          <div class="rounded-xl bg-sidebar-dark text-white p-4 shadow-md border border-slate-700 flex flex-col gap-3">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="material-symbols-outlined text-amber-400 text-[20px]">payments</span>
+                <span class="text-xs font-bold uppercase tracking-wider text-amber-300">${L('Dashboard Nilai Harga PO (Khusus Owner)', 'PO 金额仪表盘（仅限老板可见）')}</span>
+              </div>
+              <span class="px-2.5 py-0.5 rounded-full bg-white/10 text-[11px] font-bold text-slate-200">OWNER ONLY</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div class="rounded-lg bg-white/10 p-3">
+                <div class="text-[11px] text-slate-300 font-semibold">${L('Total Nilai Order PO', '订单总金额')}</div>
+                <div class="font-mono text-lg font-extrabold text-white mt-0.5 tabular-nums">${Fmt.esc(renderCurSum('orderVal'))}</div>
+              </div>
+              <div class="rounded-lg bg-emerald-500/20 border border-emerald-400/30 p-3">
+                <div class="text-[11px] text-emerald-200 font-semibold">${L('Nilai Barang Sudah Masuk', '已入库货值')}</div>
+                <div class="font-mono text-lg font-extrabold text-emerald-300 mt-0.5 tabular-nums">${Fmt.esc(renderCurSum('masukVal'))}</div>
+              </div>
+              <div class="rounded-lg bg-orange-500/20 border border-orange-400/30 p-3">
+                <div class="text-[11px] text-orange-200 font-semibold">${L('Nilai Belum Selesai (Sisa)', '未完成剩余货值')}</div>
+                <div class="font-mono text-lg font-extrabold text-orange-300 mt-0.5 tabular-nums">${Fmt.esc(renderCurSum('sisaVal'))}</div>
+              </div>
+            </div>
+          </div>
+        ` : ''}
+      `;
+
+      // Group summary per PO_Internal
+      const grpMap = {};
+      filtered.forEach(p => {
+        const key = String(p.PO_Internal || '-').trim();
+        if (!grpMap[key]) {
+          grpMap[key] = {
+            PO_Internal: key,
+            PO_Buyer: p.PO_Buyer,
+            Brand: p.Brand,
+            Nama_Barang: p.Nama_Barang,
+            variants: 0,
+            orderPcs: 0,
+            masukPcs: 0,
+            sisaPcs: 0,
+            cur: p.Mata_Uang || 'IDR',
+            orderVal: 0,
+            masukVal: 0,
+            sisaVal: 0
+          };
+        }
+        const g = grpMap[key];
+        const ord = Number(p.Qty_Order || 0);
+        const msk = Number(p.Qty_Masuk || 0);
+        const sisa = Math.max(0, ord - msk);
+        g.variants++;
+        g.orderPcs += ord;
+        g.masukPcs += msk;
+        g.sisaPcs += sisa;
+        if (isOwn) {
+          const h = Number(p.Harga || 0);
+          g.orderVal += ord * h;
+          g.masukVal += Math.min(msk, ord) * h;
+          g.sisaVal += sisa * h;
+        }
+      });
+      const groups = Object.values(grpMap);
+
+      grpWrap.innerHTML = `
+        <div class="px-4 py-3 bg-surface-container-low border-b border-border-crisp flex items-center justify-between">
+          <span class="text-xs font-bold text-on-surface uppercase tracking-wider">${L('Ringkasan Monitoring per PO Internal', '按内部PO汇总监控')} (${groups.length})</span>
+          <span class="text-[11px] text-text-secondary">${L('Klik baris PO untuk filter detail varian', '点击PO行可筛选明细')}</span>
+        </div>
+        ${!groups.length ? `<div class="p-6 text-center text-xs text-text-secondary">${L('Belum ada data PO Internal.', '暂无内部PO数据。')}</div>` : `
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="bg-bg-canvas text-text-secondary uppercase border-b border-border-crisp">
+                  <th class="py-2.5 px-3">${T('po_internal')}</th>
+                  <th class="py-2.5 px-2">${T('po_buyer')} / ${T('brand')}</th>
+                  <th class="py-2.5 px-2 text-center">${L('Varian', '规格数')}</th>
+                  <th class="py-2.5 px-2 text-right">Qty Order</th>
+                  <th class="py-2.5 px-2 text-right">${L('Sudah Masuk', '已入库')}</th>
+                  <th class="py-2.5 px-2 text-right">${L('Belum Selesai', '未完成')}</th>
+                  <th class="py-2.5 px-3">${L('Progres', '进度')}</th>
+                  ${isOwn ? `<th class="py-2.5 px-3 text-right">${L('Nilai Order / Sisa', '订单/剩余金额')}</th>` : ''}
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-border-crisp">
+                ${groups.map(g => {
+                  const pct = g.orderPcs > 0 ? Math.min(100, Math.round((g.masukPcs / g.orderPcs) * 100)) : 0;
+                  return `
+                    <tr data-pick-po="${Fmt.esc(g.PO_Internal)}" class="cursor-pointer hover:bg-primary-fixed/30">
+                      <td class="py-2.5 px-3 font-mono font-bold text-primary-container">${Fmt.esc(g.PO_Internal)}</td>
+                      <td class="py-2.5 px-2"><span class="font-mono">${Fmt.esc(g.PO_Buyer)}</span> • <b>${Fmt.esc(g.Brand)}</b></td>
+                      <td class="py-2.5 px-2 text-center font-mono">${g.variants}</td>
+                      <td class="py-2.5 px-2 text-right font-mono font-bold tabular-nums">${Fmt.num(g.orderPcs)}</td>
+                      <td class="py-2.5 px-2 text-right font-mono font-bold text-inbound-green tabular-nums">${Fmt.num(g.masukPcs)}</td>
+                      <td class="py-2.5 px-2 text-right font-mono font-bold ${g.sisaPcs > 0 ? 'text-outbound-orange' : 'text-inbound-green'} tabular-nums">${Fmt.num(g.sisaPcs)}</td>
+                      <td class="py-2.5 px-3 min-w-[120px]">
+                        <div class="flex items-center gap-2">
+                          <div class="flex-1 h-2 rounded-full bg-surface-container-low overflow-hidden"><div class="h-full ${pct >= 100 ? 'bg-inbound-green' : 'bg-primary-container'}" style="width:${pct}%"></div></div>
+                          <span class="font-mono text-[11px] font-bold">${pct}%</span>
+                        </div>
+                      </td>
+                      ${isOwn ? `<td class="py-2.5 px-3 text-right font-mono tabular-nums"><div class="font-bold text-on-surface">${Fmt.money(g.orderVal, g.cur)}</div><div class="text-[11px] text-outbound-orange">${L('Sisa', '余')}: ${Fmt.money(g.sisaVal, g.cur)}</div></td>` : ''}
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        `}
+      `;
+
+      grpWrap.querySelectorAll('[data-pick-po]').forEach(tr => {
+        tr.addEventListener('click', () => {
+          const val = tr.getAttribute('data-pick-po');
+          filters.poInternal = filters.poInternal === val ? '' : val;
+          const sel = document.getElementById('po-f-poi');
+          if (sel) sel.value = filters.poInternal;
+          renderBody();
+        });
+      });
+
+      if (!filtered.length) {
+        tblWrap.innerHTML = `<div class="p-10 text-center text-sm text-text-secondary">${L('Belum ada rincian PO Internal yang sesuai filter.', '暂无符合筛选条件的内部PO明细。')}</div>`;
+        return;
+      }
+
+      tblWrap.innerHTML = `
+        <div class="hidden md:block overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-bg-canvas text-text-secondary uppercase tracking-wider border-b border-border-crisp">
+                <th class="py-3 px-3">${T('po_internal')} / ${T('po_buyer')}</th>
+                <th class="py-3 px-3">${T('brand')} / ${T('nama_barang')}</th>
+                <th class="py-3 px-2">${T('warna')} / ${T('size')}</th>
+                <th class="py-3 px-2 text-right">Qty Order</th>
+                <th class="py-3 px-2 text-right">${L('Masuk', '已入库')}</th>
+                <th class="py-3 px-2 text-right">${L('Sisa', '未完成')}</th>
+                <th class="py-3 px-2">Status</th>
+                ${isOwn ? `<th class="py-3 px-2 text-right">${L('Harga/pcs', '单价')}</th><th class="py-3 px-2 text-right">${L('Nilai Order', '订单金额')}</th>` : ''}
+                <th class="py-3 px-3 text-right">${T('aksi')}</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-border-crisp">
+              ${filtered.map(p => {
+                const ord = Number(p.Qty_Order || 0);
+                const msk = Number(p.Qty_Masuk || 0);
+                const sisa = Math.max(0, ord - msk);
+                const sisaKtn = Math.max(0, Number(p.Kemasan_Order || 0) - Number(p.Kemasan_Masuk || 0));
+                const closed = String(p.Status || '').toUpperCase() === 'DITUTUP';
+                return `
+                  <tr class="hover:bg-surface-container-low/50">
+                    <td class="py-2.5 px-3 font-mono"><div class="font-bold text-primary-container">${Fmt.esc(p.PO_Internal)}</div><div class="text-[11px] text-text-secondary">${Fmt.esc(p.PO_Buyer)}</div></td>
+                    <td class="py-2.5 px-3"><div class="font-bold text-on-surface">${Fmt.esc(p.Brand)}</div><div class="text-text-secondary">${Fmt.esc(p.Nama_Barang || '-')}</div></td>
+                    <td class="py-2.5 px-2 font-semibold">${Fmt.esc(p.Warna)} / <span class="font-mono">${Fmt.esc(p.Size)}</span></td>
+                    <td class="py-2.5 px-2 text-right font-mono font-bold tabular-nums">${Fmt.num(ord)} ${Fmt.esc(p.Satuan)}<div class="font-normal text-[11px] text-text-secondary">${Fmt.num(p.Kemasan_Order)} ktn</div></td>
+                    <td class="py-2.5 px-2 text-right font-mono font-bold text-inbound-green tabular-nums">${Fmt.num(msk)}<div class="font-normal text-[11px] text-text-secondary">${Fmt.num(p.Kemasan_Masuk)} ktn</div></td>
+                    <td class="py-2.5 px-2 text-right font-mono font-bold ${sisa > 0 ? 'text-outbound-orange' : 'text-inbound-green'} tabular-nums">${Fmt.num(sisa)}<div class="font-normal text-[11px] text-text-secondary">${Fmt.num(sisaKtn)} ktn</div></td>
+                    <td class="py-2.5 px-2">${statusBadge(p.Status)}</td>
+                    ${isOwn ? `
+                      <td class="py-2.5 px-2 text-right font-mono tabular-nums">${Fmt.money(p.Harga, p.Mata_Uang)}</td>
+                      <td class="py-2.5 px-2 text-right font-mono font-bold tabular-nums">${Fmt.money(ord * Number(p.Harga || 0), p.Mata_Uang)}</td>
+                    ` : ''}
+                    <td class="py-2.5 px-3 text-right whitespace-nowrap">
+                      ${!closed && sisa > 0 ? `<button type="button" onclick="App.go('masuk', { idPo: '${Fmt.esc(p.ID_PO)}' })" class="px-2 py-1 rounded bg-inbound-badge-bg text-inbound-badge-text font-bold mr-1">+ ${L('Masuk', '入库')}</button>` : ''}
+                      ${isMgr ? `
+                        <button type="button" data-po-edit="${Fmt.esc(p.ID_PO)}" class="px-2 py-1 rounded bg-primary-fixed text-primary-container font-bold mr-1">${T('edit')}</button>
+                        <button type="button" data-po-tog="${Fmt.esc(p.ID_PO)}" class="px-2 py-1 rounded bg-surface-container text-on-surface font-bold mr-1">${closed ? L('Buka', '重开') : L('Tutup', '关闭')}</button>
+                        <button type="button" data-po-del="${Fmt.esc(p.ID_PO)}" class="px-2 py-1 rounded bg-danger-badge-bg text-danger-red font-bold">${T('delete_btn')}</button>
+                      ` : ''}
+                    </td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+        <div class="md:hidden divide-y divide-border-crisp">
+          ${filtered.map(p => {
+            const ord = Number(p.Qty_Order || 0);
+            const msk = Number(p.Qty_Masuk || 0);
+            const sisa = Math.max(0, ord - msk);
+            const closed = String(p.Status || '').toUpperCase() === 'DITUTUP';
+            return `
+              <div class="p-3.5 flex flex-col gap-2">
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <div class="font-mono font-bold text-sm text-primary-container">${Fmt.esc(p.PO_Internal)} • ${Fmt.esc(p.PO_Buyer)}</div>
+                    <div class="text-xs font-semibold text-on-surface">${Fmt.esc(p.Brand)}${p.Nama_Barang ? ' — ' + Fmt.esc(p.Nama_Barang) : ''} (${Fmt.esc(p.Warna)}/${Fmt.esc(p.Size)})</div>
+                  </div>
+                  ${statusBadge(p.Status)}
+                </div>
+                <div class="grid grid-cols-3 gap-2 text-xs font-mono bg-bg-canvas rounded-lg p-2 tabular-nums">
+                  <div><span class="text-[10px] text-text-secondary block">Order</span><b>${Fmt.num(ord)}</b></div>
+                  <div><span class="text-[10px] text-text-secondary block">${L('Masuk', '入库')}</span><b class="text-inbound-green">${Fmt.num(msk)}</b></div>
+                  <div><span class="text-[10px] text-text-secondary block">${L('Sisa', '剩余')}</span><b class="${sisa > 0 ? 'text-outbound-orange' : 'text-inbound-green'}">${Fmt.num(sisa)}</b></div>
+                </div>
+                ${isOwn ? `<div class="text-xs font-mono text-on-surface flex justify-between"><span>${L('Harga', '单价')}: <b>${Fmt.money(p.Harga, p.Mata_Uang)}</b></span><span>${L('Total', '总额')}: <b>${Fmt.money(ord * Number(p.Harga || 0), p.Mata_Uang)}</b></span></div>` : ''}
+                <div class="flex flex-wrap justify-end gap-1.5">
+                  ${!closed && sisa > 0 ? `<button type="button" onclick="App.go('masuk', { idPo: '${Fmt.esc(p.ID_PO)}' })" class="px-2.5 py-1.5 rounded-lg bg-inbound-badge-bg text-inbound-badge-text text-xs font-bold">+ ${L('Input Masuk', '录入入库')}</button>` : ''}
+                  ${isMgr ? `
+                    <button type="button" data-po-edit="${Fmt.esc(p.ID_PO)}" class="px-2.5 py-1.5 rounded-lg bg-primary-fixed text-primary-container text-xs font-bold">${T('edit')}</button>
+                    <button type="button" data-po-del="${Fmt.esc(p.ID_PO)}" class="px-2.5 py-1.5 rounded-lg bg-danger-badge-bg text-danger-red text-xs font-bold">${T('delete_btn')}</button>
+                  ` : ''}
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+
+      tblWrap.querySelectorAll('[data-po-edit]').forEach(btn => {
+        btn.addEventListener('click', () => openPoModal(allOrders().find(x => x.ID_PO === btn.getAttribute('data-po-edit'))));
+      });
+      tblWrap.querySelectorAll('[data-po-tog]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const res = await Api.call('po.toggleStatus', { ID_PO: btn.getAttribute('data-po-tog') });
+          if (res.success) {
+            Store.patchAfterWrite({ poOrders: res.data });
+            Toast.show(res.message, 'success');
+            renderBody();
+          } else Toast.show(res.message || 'Gagal mengubah status PO.', 'error');
+        });
+      });
+      tblWrap.querySelectorAll('[data-po-del]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const po = allOrders().find(x => x.ID_PO === btn.getAttribute('data-po-del'));
+          if (!po || !confirm(L(`Hapus baris PO "${po.PO_Internal} (${po.Warna}/${po.Size})"?`, `确定删除PO明细 "${po.PO_Internal} (${po.Warna}/${po.Size})"？`))) return;
+          const res = await Api.call('po.hapus', { ID_PO: po.ID_PO });
+          if (res.success) {
+            Store.patchAfterWrite({ poOrders: res.data });
+            Toast.show(res.message, 'success');
+            renderBody();
+          } else Toast.show(res.message || 'Gagal menghapus PO.', 'error');
+        });
+      });
+    };
+
+    _activeRefreshFn = () => renderBody();
+    renderBody();
+
+    const bind = (id, key) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('input', (e) => { filters[key] = e.target.value; renderBody(); });
+      el.addEventListener('change', (e) => { filters[key] = e.target.value; renderBody(); });
+    };
+    bind('po-search', 'q');
+    bind('po-f-brand', 'brand');
+    bind('po-f-poi', 'poInternal');
+    bind('po-f-status', 'status');
+
+    document.getElementById('po-f-reset').addEventListener('click', () => {
+      Object.keys(filters).forEach(k => { filters[k] = ''; });
+      ['po-search', 'po-f-brand', 'po-f-poi', 'po-f-status'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+      });
+      renderBody();
+    });
+
+    const addBtn = document.getElementById('po-btn-add');
+    if (addBtn) addBtn.addEventListener('click', () => openPoModal(null));
+
+    document.getElementById('po-btn-excel').addEventListener('click', () => {
+      const data = getFiltered();
+      DocExport.exportExcel(data.map(p => {
+        const ord = Number(p.Qty_Order || 0);
+        const msk = Number(p.Qty_Masuk || 0);
+        const sisa = Math.max(0, ord - msk);
+        const row = {
+          PO_Internal: p.PO_Internal,
+          PO_Buyer: p.PO_Buyer,
+          Brand: p.Brand,
+          Nama_Barang: p.Nama_Barang || '-',
+          Warna: p.Warna,
+          Size: p.Size,
+          Qty_Order: ord,
+          Kemasan_Order: Number(p.Kemasan_Order || 0),
+          Qty_Masuk: msk,
+          Kemasan_Masuk: Number(p.Kemasan_Masuk || 0),
+          Qty_Belum_Selesai: sisa,
+          Satuan: p.Satuan || 'Pcs',
+          Status: p.Status
+        };
+        if (isOwn) {
+          row.Mata_Uang = p.Mata_Uang || 'IDR';
+          row.Harga_Satuan = Number(p.Harga || 0);
+          row.Total_Nilai_Order = ord * Number(p.Harga || 0);
+          row.Nilai_Belum_Selesai = sisa * Number(p.Harga || 0);
+        }
+        return row;
+      }), 'PO_Internal', 'Monitoring_PO_Internal_WMS.xlsx');
+    });
+
+    document.getElementById('po-btn-pdf').addEventListener('click', () => {
+      const data = getFiltered();
+      const head = ['PO Internal', 'PO Buyer', 'Brand', 'Warna/Size', 'Order', 'Masuk', 'Sisa', 'Ktn Order', 'Status'];
+      if (isOwn) head.push('Harga', 'Nilai Order');
+      DocExport.exportPdfTable(
+        'Laporan Monitoring PO Internal — WMS Gudang',
+        `Total Baris: ${data.length}`,
+        head,
+        data.map(p => {
+          const ord = Number(p.Qty_Order || 0);
+          const msk = Number(p.Qty_Masuk || 0);
+          const sisa = Math.max(0, ord - msk);
+          const r = [p.PO_Internal, p.PO_Buyer, p.Brand, `${p.Warna}/${p.Size}`, ord, msk, sisa, Number(p.Kemasan_Order || 0), p.Status];
+          if (isOwn) r.push(Fmt.money(p.Harga, p.Mata_Uang), Fmt.money(ord * Number(p.Harga || 0), p.Mata_Uang));
+          return r;
+        }),
+        'Monitoring_PO_Internal_WMS.pdf',
+        true
+      );
+    });
+  }
+
   return {
     wrapDesktopShell,
     refreshActiveView,
@@ -2998,6 +3658,7 @@ window.ViewsDesktop = (function () {
     renderLaporan,
     renderLaporanKeluar,
     renderKartuStok,
+    renderPoInternal,
     renderMasterLokator,
     renderMasterBuyer,
     renderManajemenUser,

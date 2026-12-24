@@ -12,6 +12,7 @@ window.Store = (function () {
     user: null,
     locators: [],
     buyers: [],
+    poOrders: [],
     stock: [],
     logs: [],
     stoDocs: [],
@@ -52,6 +53,7 @@ window.Store = (function () {
     state.user = null;
     state.locators = [];
     state.buyers = [];
+    state.poOrders = [];
     state.stock = [];
     state.logs = [];
     state.stoDocs = [];
@@ -70,6 +72,7 @@ window.Store = (function () {
         user: state.user,
         locators: state.locators,
         buyers: state.buyers,
+        poOrders: state.poOrders,
         stock: state.stock,
         logs: state.logs.slice(0, 400),
         stoDocs: state.stoDocs,
@@ -87,6 +90,7 @@ window.Store = (function () {
     if (data.user) state.user = data.user;
     if (Array.isArray(data.locators)) state.locators = data.locators;
     if (Array.isArray(data.buyers)) state.buyers = data.buyers;
+    if (Array.isArray(data.poOrders)) state.poOrders = data.poOrders;
     if (Array.isArray(data.stock)) state.stock = data.stock;
     if (Array.isArray(data.logs)) state.logs = data.logs;
     if (Array.isArray(data.stoDocs)) state.stoDocs = data.stoDocs;
@@ -109,6 +113,7 @@ window.Store = (function () {
     if (Array.isArray(data.stoDocs)) state.stoDocs = data.stoDocs;
     if (Array.isArray(data.locators)) state.locators = data.locators;
     if (Array.isArray(data.buyers)) state.buyers = data.buyers;
+    if (Array.isArray(data.poOrders)) state.poOrders = data.poOrders;
     if (Array.isArray(data.users)) state.users = data.users;
     state.lastSyncAt = Date.now();
     saveCache();
@@ -139,6 +144,59 @@ window.Store = (function () {
 
   function getActiveBuyers() {
     return (state.buyers || []).filter(b => String(b.Status_Aktif).toUpperCase() === 'AKTIF');
+  }
+
+  function getOpenPoOrders() {
+    return (state.poOrders || []).filter(p => String(p.Status || '').toUpperCase() !== 'DITUTUP');
+  }
+
+  function getPoDashboardStats(list) {
+    const src = Array.isArray(list) ? list : (state.poOrders || []);
+    const poSet = new Set();
+    let totalOrderPcs = 0, totalOrderKtn = 0;
+    let totalMasukPcs = 0, totalMasukKtn = 0;
+    let totalSisaPcs = 0, totalSisaKtn = 0;
+    const byCurrency = {};
+    const owner = isOwner();
+
+    src.forEach(p => {
+      const code = String(p.PO_Internal || '').trim();
+      if (code) poSet.add(code.toUpperCase());
+      const ord = Number(p.Qty_Order || 0);
+      const ordKtn = Number(p.Kemasan_Order || 0);
+      const msk = Number(p.Qty_Masuk || 0);
+      const mskKtn = Number(p.Kemasan_Masuk || 0);
+      const sisa = Math.max(0, ord - msk);
+      const sisaKtn = Math.max(0, ordKtn - mskKtn);
+
+      totalOrderPcs += ord;
+      totalOrderKtn += ordKtn;
+      totalMasukPcs += msk;
+      totalMasukKtn += mskKtn;
+      totalSisaPcs += sisa;
+      totalSisaKtn += sisaKtn;
+
+      if (owner) {
+        const cur = String(p.Mata_Uang || 'IDR').toUpperCase() || 'IDR';
+        const harga = Number(p.Harga || 0);
+        if (!byCurrency[cur]) byCurrency[cur] = { orderVal: 0, masukVal: 0, sisaVal: 0 };
+        byCurrency[cur].orderVal += ord * harga;
+        byCurrency[cur].masukVal += Math.min(msk, ord) * harga;
+        byCurrency[cur].sisaVal += sisa * harga;
+      }
+    });
+
+    return {
+      uniquePoCount: poSet.size,
+      rowCount: src.length,
+      totalOrderPcs,
+      totalOrderKtn,
+      totalMasukPcs,
+      totalMasukKtn,
+      totalSisaPcs,
+      totalSisaKtn,
+      byCurrency
+    };
   }
 
   function normalizeScanToken(s) {
@@ -529,6 +587,8 @@ window.Store = (function () {
     roleLabel,
     getActiveLocators,
     getActiveBuyers,
+    getOpenPoOrders,
+    getPoDashboardStats,
     findLocatorByScan,
     findStockByScan,
     getStockByLocator,
@@ -555,6 +615,17 @@ window.Fmt = {
   num(n) {
     const loc = (window.I18n && I18n.isZh()) ? 'zh-CN' : 'id-ID';
     return Number(n || 0).toLocaleString(loc);
+  },
+  money(n, currency) {
+    const cur = String(currency || 'IDR').toUpperCase();
+    const val = Number(n || 0);
+    if (cur === 'USD') {
+      return '$' + val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+    if (cur === 'RMB' || cur === 'CNY') {
+      return '¥' + val.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+    return 'Rp ' + Math.round(val).toLocaleString('id-ID');
   },
   todayYmd() {
     const d = new Date();
