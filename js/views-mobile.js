@@ -992,14 +992,27 @@ window.ViewsMobile = (function () {
               </h2>
               <span class="text-[11px] font-semibold text-primary-container">${openPos.length} ${L('Order Aktif', '活跃订单')}</span>
             </div>
-            <select id="in-po-select" class="w-full h-12 px-3 rounded-lg bg-bg-canvas border border-border-crisp text-xs font-mono font-semibold focus:outline-none focus:ring-2 focus:ring-primary-container">
-              <option value="">${L('-- Pilih PO Internal (Opsional / Isi Otomatis) --', '-- 选择内部PO订单（可选 / 自动填充）--')}</option>
-              ${openPos.map(p => {
-                const sisa = Math.max(0, Number(p.Qty_Order || 0) - Number(p.Qty_Masuk || 0));
-                const label = `${p.PO_Internal} • ${p.PO_Buyer} • ${p.Brand}${p.Nama_Barang ? ' (' + p.Nama_Barang + ')' : ''} • ${p.Warna}/${p.Size} • ${L('Sisa', '剩余')}: ${Fmt.num(sisa)} pcs`;
-                return `<option value="${Fmt.esc(p.ID_PO)}" ${p.ID_PO === preselectedPoId ? 'selected' : ''}>${Fmt.esc(label)}</option>`;
-              }).join('')}
-            </select>
+            <div id="in-po-combo" class="relative">
+              <input type="hidden" id="in-po-select" value="${Fmt.esc(preselectedPoId)}" />
+              <div class="relative flex items-center">
+                <span class="material-symbols-outlined text-text-secondary text-[18px] absolute left-3 pointer-events-none">search</span>
+                <input id="in-po-search" type="text" autocomplete="off" spellcheck="false"
+                  placeholder="${L('Ketik PO Internal, PO Buyer, Brand, atau Warna...', '输入内部PO、买家PO、品牌或颜色...')}"
+                  class="w-full h-12 pl-9 pr-16 rounded-lg bg-bg-canvas border border-border-crisp text-xs font-mono font-semibold text-on-surface placeholder:font-sans placeholder:font-normal placeholder:text-text-secondary focus:outline-none focus:ring-2 focus:ring-primary-container" />
+                <button type="button" id="in-po-clear" title="${L('Hapus pilihan PO', '清除PO选择')}"
+                  class="hidden absolute right-9 w-7 h-7 rounded-full hover:bg-border-crisp/60 text-text-secondary hover:text-on-surface flex items-center justify-center">
+                  <span class="material-symbols-outlined text-[16px]">close</span>
+                </button>
+                <button type="button" id="in-po-toggle" title="${L('Buka/tutup daftar PO', '展开/收起PO列表')}"
+                  class="absolute right-1.5 w-8 h-8 rounded-lg hover:bg-border-crisp/50 text-text-secondary flex items-center justify-center">
+                  <span id="in-po-chevron" class="material-symbols-outlined text-[20px] transition-transform duration-150">expand_more</span>
+                </button>
+              </div>
+              <div id="in-po-dropdown" class="hidden absolute left-0 right-0 top-[52px] z-40 bg-surface-white rounded-xl shadow-xl border border-border-crisp overflow-hidden">
+                <div id="in-po-count" class="px-3 py-1.5 bg-bg-canvas border-b border-border-crisp text-[11px] text-text-secondary flex items-center justify-between gap-2"></div>
+                <div id="in-po-list" class="max-h-72 overflow-y-auto divide-y divide-border-crisp/60"></div>
+              </div>
+            </div>
             <div id="in-po-progress" class="hidden rounded-lg bg-primary-fixed/50 border border-primary-fixed-dim p-3 text-xs flex flex-col gap-1"></div>
           </section>
 
@@ -1125,10 +1138,47 @@ window.ViewsMobile = (function () {
       });
     });
 
-    // Integrasi PO Internal: auto-fill & pratinjau pengurangan qty PO
+    // Integrasi PO Internal: searchable combobox, auto-fill & pratinjau pengurangan qty PO
+    const poCombo = document.getElementById('in-po-combo');
     const poSel = document.getElementById('in-po-select');
+    const poSearch = document.getElementById('in-po-search');
+    const poClear = document.getElementById('in-po-clear');
+    const poToggle = document.getElementById('in-po-toggle');
+    const poChevron = document.getElementById('in-po-chevron');
+    const poDropdown = document.getElementById('in-po-dropdown');
+    const poCountEl = document.getElementById('in-po-count');
+    const poListEl = document.getElementById('in-po-list');
     const poProgBox = document.getElementById('in-po-progress');
     let selectedPoObj = null;
+    let isPoDropdownOpen = false;
+    let isShowingSelectedLabel = false;
+    let currentPoHits = [];
+    let activePoIdx = -1;
+
+    const poIndex = openPos.map(p => {
+      const sisa = Math.max(0, Number(p.Qty_Order || 0) - Number(p.Qty_Masuk || 0));
+      const summary = `${p.PO_Internal} • ${p.PO_Buyer} • ${p.Brand}${p.Nama_Barang ? ' (' + p.Nama_Barang + ')' : ''} • ${p.Warna}/${p.Size}`;
+      const searchText = [
+        p.PO_Internal,
+        p.PO_Buyer,
+        p.Brand,
+        p.Nama_Barang,
+        p.Warna,
+        p.Size,
+        p.ID_PO
+      ].filter(Boolean).join(' ').toLowerCase();
+      return { po: p, sisa, summary, searchText };
+    });
+
+    const getPoSummaryById = (idPo) => {
+      const found = poIndex.find(item => item.po.ID_PO === idPo);
+      return found ? found.summary : '';
+    };
+
+    const syncPoClearBtn = () => {
+      const hasVal = Boolean(poSearch.value.trim() || poSel.value);
+      poClear.classList.toggle('hidden', !hasVal);
+    };
 
     const updatePoProgressBox = () => {
       if (!selectedPoObj) {
@@ -1165,8 +1215,11 @@ window.ViewsMobile = (function () {
     };
 
     const applySelectedPo = (idPo, fillQtyIfEmpty) => {
+      poSel.value = idPo || '';
       selectedPoObj = openPos.find(p => p.ID_PO === idPo) || null;
       if (selectedPoObj) {
+        poSearch.value = getPoSummaryById(selectedPoObj.ID_PO);
+        isShowingSelectedLabel = true;
         if (selectedPoObj.Nama_Barang) document.getElementById('in-nama').value = selectedPoObj.Nama_Barang;
         document.getElementById('in-brand').value = selectedPoObj.Brand || '';
         document.getElementById('in-pob').value = selectedPoObj.PO_Buyer || '';
@@ -1178,13 +1231,215 @@ window.ViewsMobile = (function () {
         if (fillQtyIfEmpty && !document.getElementById('in-qty').value && sisa > 0) {
           document.getElementById('in-qty').value = sisa;
         }
+      } else {
+        isShowingSelectedLabel = false;
       }
+      syncPoClearBtn();
       updatePoProgressBox();
     };
 
-    poSel.addEventListener('change', (e) => applySelectedPo(e.target.value, false));
+    const MAX_PO_RENDER = 60;
+
+    const highlightActivePoRow = () => {
+      const rows = poListEl.querySelectorAll('[data-po-idx]');
+      rows.forEach((row) => {
+        const idx = Number(row.getAttribute('data-po-idx'));
+        const isSel = currentPoHits[idx] && selectedPoObj && currentPoHits[idx].po.ID_PO === selectedPoObj.ID_PO;
+        const isAct = idx === activePoIdx;
+        row.classList.toggle('bg-surface-container-low', isAct && !isSel);
+        row.classList.toggle('ring-1', isAct);
+        row.classList.toggle('ring-inset', isAct);
+        row.classList.toggle('ring-primary-container/40', isAct);
+        if (isAct) row.scrollIntoView({ block: 'nearest' });
+      });
+    };
+
+    const renderPoList = (rawQuery) => {
+      const tokens = String(rawQuery || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+      const matched = tokens.length
+        ? poIndex.filter(item => tokens.every(tok => item.searchText.includes(tok)))
+        : poIndex;
+
+      currentPoHits = matched.slice(0, MAX_PO_RENDER);
+      activePoIdx = tokens.length && currentPoHits.length ? 0 : -1;
+
+      const clearTag = selectedPoObj
+        ? `<button type="button" id="in-po-detach" class="text-danger-red hover:underline font-semibold shrink-0">${L('Lepas PO', '取消关联')}</button>`
+        : `<span class="text-[10px] text-text-secondary/80 shrink-0">${L('Bisa ketik PO + warna', '可输入PO+颜色')}</span>`;
+
+      if (!openPos.length) {
+        poCountEl.innerHTML = `<span>${L('Belum ada PO Internal aktif', '暂无活跃内部PO')}</span>`;
+        poListEl.innerHTML = `<div class="px-3 py-5 text-center text-xs text-text-secondary">${L('Tambahkan PO Internal terlebih dahulu atau isi form secara manual.', '请先添加内部PO或手动填写表单。')}</div>`;
+        return;
+      }
+
+      if (!matched.length) {
+        poCountEl.innerHTML = `<span>${L('0 hasil ditemukan', '未找到匹配项')}</span>${clearTag}`;
+        poListEl.innerHTML = `<div class="px-3 py-5 text-center text-xs text-text-secondary">${L('Tidak ada PO yang cocok. Coba kata kunci lain (PO Internal, PO Buyer, Brand, atau Warna).', '没有匹配的PO。请尝试其他关键词（内部PO、买家PO、品牌或颜色）。')}</div>`;
+      } else {
+        const countLabel = matched.length > MAX_PO_RENDER
+          ? L(`Menampilkan ${MAX_PO_RENDER} dari ${matched.length} PO — ketik lebih spesifik`, `显示 ${MAX_PO_RENDER}/${matched.length} 条PO — 请输入更具体关键词`)
+          : L(`Menampilkan ${matched.length} dari ${openPos.length} Order Aktif`, `显示 ${matched.length}/${openPos.length} 个活跃订单`);
+        poCountEl.innerHTML = `<span class="truncate">${countLabel}</span>${clearTag}`;
+
+        poListEl.innerHTML = currentPoHits.map((item, idx) => {
+          const p = item.po;
+          const isSel = selectedPoObj && selectedPoObj.ID_PO === p.ID_PO;
+          const isAct = idx === activePoIdx;
+          return `
+            <button type="button" data-po-idx="${idx}"
+              class="w-full text-left px-3 py-2.5 transition-colors flex flex-col gap-1 ${isSel ? 'bg-primary-fixed/60' : isAct ? 'bg-surface-container-low ring-1 ring-inset ring-primary-container/40' : 'hover:bg-surface-container-low'}">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5 min-w-0">
+                  ${isSel ? '<span class="material-symbols-outlined text-primary-container text-[15px] shrink-0">check_circle</span>' : ''}
+                  <span class="font-mono text-xs font-bold text-on-surface truncate">${Fmt.esc(p.PO_Internal)}</span>
+                  <span class="text-text-secondary text-[11px]">•</span>
+                  <span class="font-mono text-[11px] font-semibold text-primary-container truncate">${Fmt.esc(p.PO_Buyer)}</span>
+                </div>
+                <span class="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${item.sisa > 0 ? 'bg-primary-fixed text-on-primary-fixed' : 'bg-inbound-badge-bg text-inbound-badge-text'}">
+                  ${L('Sisa', '剩余')}: ${Fmt.num(item.sisa)} pcs
+                </span>
+              </div>
+              <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-text-secondary">
+                <span class="font-semibold text-on-surface/85 truncate">${Fmt.esc(p.Brand)}${p.Nama_Barang ? ' (' + Fmt.esc(p.Nama_Barang) + ')' : ''}</span>
+                <span class="inline-flex items-center px-1.5 py-0.5 rounded bg-bg-canvas border border-border-crisp font-semibold text-on-surface text-[11px]">
+                  ${Fmt.esc([p.Warna, p.Size].filter(Boolean).join(' / ') || '-')}
+                </span>
+              </div>
+            </button>
+          `;
+        }).join('');
+      }
+
+      const detachBtn = document.getElementById('in-po-detach');
+      if (detachBtn) {
+        detachBtn.addEventListener('click', () => {
+          poSearch.value = '';
+          applySelectedPo('', false);
+          closePoDropdown(false);
+        });
+      }
+
+      poListEl.querySelectorAll('[data-po-idx]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const picked = currentPoHits[Number(btn.getAttribute('data-po-idx'))];
+          if (!picked) return;
+          applySelectedPo(picked.po.ID_PO, false);
+          closePoDropdown(false);
+        });
+      });
+    };
+
+    const openPoDropdown = (showAll) => {
+      isPoDropdownOpen = true;
+      poDropdown.classList.remove('hidden');
+      poChevron.classList.add('rotate-180');
+      renderPoList(showAll ? '' : poSearch.value);
+    };
+
+    const closePoDropdown = (restoreLabel) => {
+      isPoDropdownOpen = false;
+      poDropdown.classList.add('hidden');
+      poChevron.classList.remove('rotate-180');
+      if (restoreLabel) {
+        if (selectedPoObj) {
+          poSearch.value = getPoSummaryById(selectedPoObj.ID_PO);
+          isShowingSelectedLabel = true;
+        } else {
+          poSearch.value = '';
+          isShowingSelectedLabel = false;
+        }
+        syncPoClearBtn();
+      }
+    };
+
+    poSearch.addEventListener('focus', () => {
+      if (isShowingSelectedLabel) {
+        poSearch.select();
+        openPoDropdown(true);
+      } else {
+        openPoDropdown(false);
+      }
+    });
+
+    poSearch.addEventListener('click', () => {
+      if (!isPoDropdownOpen) {
+        openPoDropdown(isShowingSelectedLabel);
+      }
+    });
+
+    poSearch.addEventListener('input', () => {
+      isShowingSelectedLabel = false;
+      if (!poSearch.value.trim()) {
+        applySelectedPo('', false);
+      } else {
+        syncPoClearBtn();
+      }
+      openPoDropdown(false);
+    });
+
+    poSearch.addEventListener('keydown', (ev) => {
+      if (ev.key === 'ArrowDown') {
+        ev.preventDefault();
+        if (!isPoDropdownOpen) {
+          openPoDropdown(isShowingSelectedLabel);
+        } else if (currentPoHits.length) {
+          activePoIdx = (activePoIdx + 1) % currentPoHits.length;
+          highlightActivePoRow();
+        }
+      } else if (ev.key === 'ArrowUp') {
+        ev.preventDefault();
+        if (isPoDropdownOpen && currentPoHits.length) {
+          activePoIdx = activePoIdx <= 0 ? currentPoHits.length - 1 : activePoIdx - 1;
+          highlightActivePoRow();
+        }
+      } else if (ev.key === 'Enter') {
+        if (isPoDropdownOpen) {
+          ev.preventDefault();
+          const targetIdx = activePoIdx >= 0 ? activePoIdx : 0;
+          if (currentPoHits[targetIdx]) {
+            applySelectedPo(currentPoHits[targetIdx].po.ID_PO, false);
+            closePoDropdown(false);
+          }
+        }
+      } else if (ev.key === 'Escape') {
+        if (isPoDropdownOpen) {
+          ev.preventDefault();
+          closePoDropdown(true);
+        }
+      }
+    });
+
+    poToggle.addEventListener('click', () => {
+      if (isPoDropdownOpen) {
+        closePoDropdown(true);
+      } else {
+        poSearch.focus();
+        openPoDropdown(isShowingSelectedLabel);
+      }
+    });
+
+    poClear.addEventListener('click', () => {
+      poSearch.value = '';
+      applySelectedPo('', false);
+      openPoDropdown(true);
+      poSearch.focus();
+    });
+
+    const onOutsidePoClick = (ev) => {
+      if (!document.body.contains(poCombo)) {
+        document.removeEventListener('click', onOutsidePoClick);
+        return;
+      }
+      if (isPoDropdownOpen && !poCombo.contains(ev.target)) {
+        closePoDropdown(true);
+      }
+    };
+    document.addEventListener('click', onOutsidePoClick);
+
     document.getElementById('in-qty').addEventListener('input', updatePoProgressBox);
     if (preselectedPoId) applySelectedPo(preselectedPoId, true);
+    else syncPoClearBtn();
 
     // Autocomplete Nama Barang
     const namaInp = document.getElementById('in-nama');
