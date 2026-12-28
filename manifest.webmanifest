@@ -1,10 +1,17 @@
 {
-  "name": "WMS Gudang — Gudang Barang Jadi",
-  "short_name": "WMS Gudang",
-  "description": "Sistem Manajemen Gudang Barang Jadi berbasis Google Apps Script & Google Sheets",
+  "name": "FGMS — Finish Good Management System",
+  "short_name": "FGMS",
+  "description": "Finish Good Management System — Sistem Manajemen Gudang Barang Jadi",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#F8FAFC",
   "theme_color": "#1D4ED8",
-  "orientation": "any"
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "assets/logo-dihao.png",
+      "sizes": "447x437",
+      "type": "image/png"
+    }
+  ]
 }

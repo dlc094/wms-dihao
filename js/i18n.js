@@ -21,8 +21,8 @@ window.I18n = (function () {
 
   const DICT = {
     // App & Auth
-    app_name: { id: 'WMS GUDANG', zh: 'WMS 仓库管理' },
-    app_sub: { id: 'Sistem Manajemen Gudang Barang Jadi', zh: '成品仓库管理系统' },
+    app_name: { id: 'FGMS', zh: 'FGMS' },
+    app_sub: { id: 'Finish Good Management System', zh: 'Finish Good Management System' },
     role_owner: { id: 'Owner', zh: '老板' },
     role_manager: { id: 'Manager Gudang', zh: '仓库经理' },
     role_admin: { id: 'Admin Gudang', zh: '仓库管理员' },

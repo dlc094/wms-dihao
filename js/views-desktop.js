@@ -51,15 +51,15 @@ window.ViewsDesktop = (function () {
 
     const app = document.getElementById('app');
     app.innerHTML = `
-      <aside class="fixed left-0 top-0 h-full w-[228px] bg-sidebar-dark text-white z-40 flex flex-col justify-between py-6 px-3.5 overflow-y-auto">
-        <div class="flex flex-col gap-5">
-          <div class="flex items-center gap-2.5 px-2">
-            <div class="w-9 h-9 rounded-lg bg-primary-container flex items-center justify-center shrink-0">
-              ${ViewsMobile.logoSvg('w-5 h-5 text-white')}
+      <aside class="fixed left-0 top-0 h-full w-[248px] bg-sidebar-dark text-white z-40 flex flex-col justify-between py-5 px-3.5 overflow-y-auto">
+        <div class="flex flex-col gap-4">
+          <div class="flex items-center gap-3 px-1 pb-4 border-b border-white/10">
+            <div class="w-[52px] h-[52px] rounded-xl bg-white p-1 shadow-md ring-1 ring-white/20 flex items-center justify-center shrink-0">
+              ${ViewsMobile.logoSvg('w-full h-full')}
             </div>
-            <div class="min-w-0">
-              <div class="font-bold text-sm tracking-tight text-white uppercase leading-tight">${T('app_name')}</div>
-              <div class="text-[11px] text-slate-400 truncate">${Fmt.esc(Store.roleLabel(u.role))}</div>
+            <div class="min-w-0 flex flex-col justify-center">
+              <div class="font-extrabold text-[17px] tracking-wider text-white uppercase leading-none">${T('app_name')}</div>
+              <div class="text-[10.5px] font-medium text-slate-300/90 leading-[1.3] mt-1 text-balance">${T('app_sub')}</div>
             </div>
           </div>
 
@@ -93,8 +93,8 @@ window.ViewsDesktop = (function () {
         </div>
       </aside>
 
-      <div class="pl-[228px] min-h-screen bg-bg-canvas">
-        <header class="fixed top-0 left-[228px] right-0 h-16 bg-surface-white/95 backdrop-blur-md border-b border-border-crisp z-30 px-6 flex items-center justify-between gap-3">
+      <div class="pl-[248px] min-h-screen bg-bg-canvas">
+        <header class="fixed top-0 left-[248px] right-0 h-16 bg-surface-white/95 backdrop-blur-md border-b border-border-crisp z-30 px-6 flex items-center justify-between gap-3">
           <div class="flex items-center gap-3 min-w-0">
             <h1 class="font-bold text-lg text-on-surface truncate">${Fmt.esc(pageTitle)}</h1>
             ${Store.state.syncing ? `<span class="px-2.5 py-0.5 rounded-full bg-sto-badge-bg text-sto-badge-text text-xs font-semibold shrink-0">${T('syncing')}</span>` : ''}

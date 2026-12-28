@@ -8,11 +8,7 @@ window.ViewsMobile = (function () {
   const T = (k) => (window.I18n ? I18n.t(k) : k);
 
   function logoSvg(cls) {
-    return `<svg class="${cls || 'w-7 h-7 text-white'}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/>
-      <path d="m3.3 7 8.7 5 8.7-5"/>
-      <path d="M12 22V12"/>
-    </svg>`;
+    return `<img src="assets/logo-dihao.png" alt="DIHAO FGMS" class="${cls || 'w-full h-full'} object-contain select-none" draggable="false" />`;
   }
 
   // --------------------------------------------------------------------------
@@ -39,12 +35,12 @@ window.ViewsMobile = (function () {
             ${window.I18n ? I18n.renderSwitcher('desktop-header') : ''}
           </div>
           <div class="flex flex-col items-center text-center gap-3 pt-1">
-            <div class="w-14 h-14 rounded-xl bg-primary-container shadow-md flex items-center justify-center">
-              ${logoSvg('w-8 h-8 text-white')}
+            <div class="w-20 h-20 rounded-2xl bg-white p-2 shadow-md border border-border-crisp/80 flex items-center justify-center">
+              ${logoSvg('w-full h-full')}
             </div>
-            <div class="flex flex-col gap-1">
-              <h1 class="text-2xl font-bold text-on-surface tracking-tight">${T('app_name')}</h1>
-              <p class="text-xs text-text-secondary">${T('app_sub')}</p>
+            <div class="flex flex-col gap-0.5">
+              <h1 class="text-2xl font-extrabold text-on-surface tracking-wider">${T('app_name')}</h1>
+              <p class="text-xs font-medium text-text-secondary tracking-wide">${T('app_sub')}</p>
             </div>
           </div>
 
@@ -182,15 +178,16 @@ window.ViewsMobile = (function () {
                 <span class="material-symbols-outlined">arrow_back</span>
               </button>
             ` : `
-              <div class="w-9 h-9 rounded-lg bg-primary-container flex items-center justify-center shrink-0">
-                ${logoSvg('w-5 h-5 text-white')}
+              <div class="w-10 h-10 rounded-xl bg-white border border-border-crisp/80 shadow-xs p-1 flex items-center justify-center shrink-0">
+                ${logoSvg('w-full h-full')}
               </div>
             `}
             <div class="min-w-0">
               <div class="flex items-center gap-1.5">
-                <span class="font-bold text-base text-on-surface truncate">${Fmt.esc(title)}</span>
+                <span class="font-extrabold text-base text-on-surface tracking-wide truncate leading-tight">${Fmt.esc(title)}</span>
                 ${syncBadge}
               </div>
+              ${opts.subtitle ? `<div class="text-[10px] font-medium text-text-secondary truncate leading-tight mt-0.5">${Fmt.esc(opts.subtitle)}</div>` : ''}
             </div>
           </div>
 
@@ -413,7 +410,7 @@ window.ViewsMobile = (function () {
       </div>
     `;
 
-    wrapMobileShell(T('nav_beranda'), 'beranda', html, { showBack: false });
+    wrapMobileShell(T('app_name'), 'beranda', html, { showBack: false, subtitle: T('app_sub') });
   }
 
   // --------------------------------------------------------------------------

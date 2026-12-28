@@ -9,7 +9,7 @@
  */
 window.WMS_CONFIG = {
   GAS_URL: 'https://script.google.com/macros/s/AKfycbwYb1DbEp5uNqu343MlYdDcKGw-tiI-gTJhdg37iK-dqRSRXqdVbftA2v2eWltBouQ4lg/exec',
-  APP_NAME: 'WMS Gudang',
-  APP_SUBTITLE: 'Sistem Manajemen Gudang Barang Jadi',
+  APP_NAME: 'FGMS',
+  APP_SUBTITLE: 'Finish Good Management System',
   CACHE_TTL_MS: 120000 // 2 menit SWR cache lokal agar klik antar menu instan 0ms
 };
