@@ -11,6 +11,19 @@ window.DocExport = (function () {
     }
     if (typeof XLSX !== 'undefined') {
       const ws = XLSX.utils.json_to_sheet(rows);
+      const headers = Object.keys(rows[0] || {});
+      const textCols = ['PO_Buyer', 'PO_Internal', 'Kode_Lokator', 'Kode_Barcode', 'ID_PO', 'ID_Stok', 'ID_Transaksi'];
+      headers.forEach((h, cIdx) => {
+        if (!textCols.includes(h)) return;
+        for (let rIdx = 1; rIdx <= rows.length; rIdx++) {
+          const addr = XLSX.utils.encode_cell({ r: rIdx, c: cIdx });
+          if (ws[addr]) {
+            ws[addr].t = 's';
+            ws[addr].v = String(ws[addr].v === undefined || ws[addr].v === null ? '' : ws[addr].v);
+            ws[addr].z = '@';
+          }
+        }
+      });
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, (sheetName || 'Data').slice(0, 30));
       XLSX.writeFile(wb, fileName || 'WMS_Gudang_Export.xlsx');
@@ -573,7 +586,7 @@ window.DocExport = (function () {
     }
     headers.push('Keterangan');
 
-    const sample1 = ['QH-2609101', 'NA01532931', 'AMERICAN TOURISTER', 'Luggage', 'IVORY', '3 IN 1', 1485, 495, 'Pcs'];
+    const sample1 = ['QH-2609101', '0006695', 'AMERICAN TOURISTER', 'Luggage', 'IVORY', '3 IN 1', 1485, 495, 'Pcs'];
     const sample2 = ['QH-2609101', 'NA01532931', 'AMERICAN TOURISTER', 'Luggage', 'BLACK', '24 INCH', 500, 125, 'Pcs'];
     if (isOwner) {
       sample1.push(150000, 'IDR');
@@ -587,13 +600,27 @@ window.DocExport = (function () {
     if (typeof XLSX !== 'undefined') {
       const wb = XLSX.utils.book_new();
       const ws = XLSX.utils.aoa_to_sheet(sheetAoa);
+      // Format kolom PO_Internal (A) & PO_Buyer (B) sebagai Teks agar angka nol di depan (mis: 0006695) tidak hilang
+      [0, 1].forEach(cIdx => {
+        for (let rIdx = 1; rIdx <= 200; rIdx++) {
+          const addr = XLSX.utils.encode_cell({ r: rIdx, c: cIdx });
+          if (ws[addr]) {
+            ws[addr].t = 's';
+            ws[addr].v = String(ws[addr].v);
+            ws[addr].z = '@';
+          } else {
+            ws[addr] = { t: 's', v: '', z: '@' };
+          }
+        }
+      });
+      ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: 200, c: headers.length - 1 } });
       ws['!cols'] = headers.map(h => ({ wch: Math.max(14, h.length + 4) }));
       XLSX.utils.book_append_sheet(wb, ws, 'Template_PO_Internal');
 
       const guideRows = [
         ['Kolom', 'Wajib?', 'Keterangan / Contoh'],
-        ['PO_Internal', 'WAJIB', 'Nomor PO Internal produksi, misal: QH-2609101'],
-        ['PO_Buyer', 'WAJIB', 'Nomor PO dari Buyer, misal: NA01532931'],
+        ['PO_Internal', 'WAJIB', 'Nomor PO Internal produksi (teks), misal: QH-2609101'],
+        ['PO_Buyer', 'WAJIB', 'Nomor PO dari Buyer (teks, nol di depan terjaga), misal: 0006695 atau NA01532931'],
         ['Brand', 'WAJIB', 'Nama Brand, misal: AMERICAN TOURISTER'],
         ['Nama_Barang', 'Opsional', 'Nama item/style barang, misal: Luggage'],
         ['Warna', 'WAJIB', 'Warna barang, misal: IVORY'],
@@ -672,12 +699,13 @@ window.DocExport = (function () {
     const firstSheetName = wb.SheetNames[0];
     if (!firstSheetName) throw new Error('File Excel tidak memiliki worksheet.');
     const ws = wb.Sheets[firstSheetName];
-    const matrix = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
-    if (!matrix || matrix.length < 2) {
+    const rawMatrix = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: true });
+    const dispMatrix = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: false });
+    if (!rawMatrix || rawMatrix.length < 2) {
       throw new Error('File Excel kosong atau hanya berisi header.');
     }
 
-    const headerRow = matrix[0].map(mapPoHeaderKey);
+    const headerRow = rawMatrix[0].map(mapPoHeaderKey);
     const hasCore = ['PO_Internal', 'PO_Buyer', 'Brand', 'Warna', 'Size', 'Qty_Order'].every(req => headerRow.includes(req));
     if (!hasCore) {
       throw new Error('Kolom header wajib tidak lengkap. Gunakan Template Excel (PO_Internal, PO_Buyer, Brand, Warna, Size, Qty_Order).');
@@ -687,8 +715,9 @@ window.DocExport = (function () {
     const errors = [];
     const seenKeys = {};
 
-    for (let r = 1; r < matrix.length; r++) {
-      const rowArr = matrix[r];
+    for (let r = 1; r < rawMatrix.length; r++) {
+      const rowArr = rawMatrix[r];
+      const dispArr = dispMatrix[r] || rowArr;
       if (!rowArr || rowArr.every(c => String(c || '').trim() === '')) continue;
 
       const obj = { Satuan: 'Pcs', Kemasan_Order: 0, Nama_Barang: '', Keterangan: '' };
@@ -701,10 +730,13 @@ window.DocExport = (function () {
         if (!field) return;
         if ((field === 'Harga' || field === 'Mata_Uang') && !isOwner) return;
         const rawVal = rowArr[idx];
+        const dispVal = dispArr[idx];
         if (field === 'Qty_Order' || field === 'Kemasan_Order' || field === 'Harga') {
           obj[field] = parseFlexibleNumber(rawVal);
         } else {
-          obj[field] = String(rawVal === undefined || rawVal === null ? '' : rawVal).trim();
+          // Gunakan teks tampilan Excel (raw: false) agar nol di depan seperti 0006695 tetap terjaga
+          const strVal = (dispVal !== undefined && dispVal !== null && String(dispVal).trim() !== '') ? dispVal : rawVal;
+          obj[field] = String(strVal === undefined || strVal === null ? '' : strVal).trim();
         }
       });
 
